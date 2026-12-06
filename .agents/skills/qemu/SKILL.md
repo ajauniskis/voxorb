@@ -1,5 +1,5 @@
 ---
-name: voxorb-qemu
+name: qemu
 description: Build VoxOrb and verify ESP32-S3 firmware startup locally in Espressif QEMU.
 ---
 
