@@ -40,7 +40,7 @@ The image uses a 16 MB flash setting. The schematic identifies U2 as `XM25QH128D
 | Speaker amplifier | Enable GPIO46 |
 | Native USB | D− GPIO19, D+ GPIO20 |
 
-The BSP header defines the peripheral pins. The schematic shows the native USB wiring and the ES7210 input connections. [BSP 3.0.1 pin definitions](https://github.com/waveshareteam/Waveshare-ESP32-components/blob/fb1948e5d82a6b979b2a410f8680f6600e9e8723/bsp/esp32_s3_touch_amoled_1_75c/include/bsp/esp32_s3_touch_amoled_1_75c.h), [schematic sheets 1 and 2](https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75C/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf).
+The BSP header defines the peripheral pins. The schematic shows the native USB wiring and the ES7210 input connections. [BSP 3.0.1 pin definitions](https://github.com/waveshareteam/Waveshare-ESP32-components/blob/fb1948e5d82a6b979b2a410f8680f6600e9e8723/bsp/esp32_s3_touch_amoled_1_75c/include/bsp/esp32_s3_touch_amoled_1_75c.h), [schematic page 1](https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75C/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf#page=1).
 
 | ES7210 input | Schematic connection |
 | --- | --- |
@@ -49,7 +49,7 @@ The BSP header defines the peripheral pins. The schematic shows the native USB w
 | MIC3 | Speaker signal for echo cancellation |
 | MIC4 | AC-coupled to ground |
 
-The physical inputs describe the analog wiring. Captured PCM slot order is pending a recording from each microphone during audio bring-up. [Schematic sheet 2](https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75C/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf).
+The physical inputs describe the analog wiring. Captured PCM slot order is pending a recording from each microphone during audio bring-up. [Schematic page 1](https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75C/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf#page=1).
 
 ## USB Audio compatibility build
 
