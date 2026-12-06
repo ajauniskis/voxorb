@@ -58,7 +58,7 @@ Compare the generated `dependencies.lock` with this list before using a rebuild 
 
 Diagnostic source: Waveshare [`05_Spec_Analyzer`](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/tree/c2f5ee1bc721417e126f26630eef7ad45d19d56c/examples/esp-idf/05_Spec_Analyzer) at pinned commit `c2f5ee1bc721417e126f26630eef7ad45d19d56c`. Capture raw interleaved stereo S16 PCM at 48 kHz, without downmixing or rescaling. For each physical microphone, capture a 5-second quiet window and a 5-second 1 kHz tone window under the same placement and volume conditions (240,000 frames per window).
 
-For each channel, compare tone RMS with that channel's own quiet RMS. Accept the physical mic-to-PCM-channel assignment only when its relative RMS increase is at least 6 dB greater than the other channel's increase. If it does not meet the threshold, repeat with the tone closer and quieter; if separation remains below threshold, record the result as inconclusive. Record frame counts and both channels' quiet/tone RMS values below. Do not commit audio samples.
+For each channel, calculate its baseline-relative increase as `20*log10(tone_RMS / quiet_RMS)`. Accept the physical mic-to-PCM-channel assignment only when the intended channel's increase minus the other channel's increase is at least 6 dB. If it does not meet the threshold, repeat with the tone closer and quieter; if separation remains below threshold, record the result as inconclusive. Record frame counts and both channels' quiet/tone RMS values below. Do not commit audio samples.
 
 | Physical microphone | PCM channel 0: quiet / tone RMS | PCM channel 1: quiet / tone RMS | Mapping / status |
 | --- | --- | --- | --- |
