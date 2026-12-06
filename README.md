@@ -12,7 +12,7 @@ Touchscreen controls and firmware mute follow wired audio. Later milestones cove
 
 ## Firmware development
 
-See the [build setup and board notes](docs/development.md) to build the starter firmware on Omarchy Linux.
+See the [build setup and board notes](docs/development.md) to build the starter firmware on Omarchy Linux. The [hardware baseline](docs/hardware-baseline.md) records the Waveshare display, touch, and power checks.
 
 ## Roadmap
 

@@ -1,0 +1,85 @@
+# Waveshare hardware baseline
+
+Baseline for the Waveshare ESP32-S3-Touch-AMOLED-1.75C in [VoxOrb issue #2](https://github.com/ajauniskis/voxorb/issues/2). The board owner reported the PCB marking as `rev1.1`. The USB flash probe identified an ESP32-S3 silicon revision v0.2 and 32 MB of installed flash.
+
+## Vendor builds
+
+Use the [VoxOrb ESP-IDF setup](development.md#build-from-a-clean-checkout-on-omarchy-linux) to activate ESP-IDF v5.5.6. Both examples come from [Waveshare commit `c2f5ee1`](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/tree/c2f5ee1bc721417e126f26630eef7ad45d19d56c/examples/esp-idf), at the revision below. The December 6, 2026 builds used Python 3.13.18 and Espressif Xtensa GCC 14.2.0.
+
+```bash
+git clone https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C.git
+cd ESP32-S3-Touch-AMOLED-1.75C
+git checkout --detach c2f5ee1bc721417e126f26630eef7ad45d19d56c
+
+(cd examples/esp-idf/01_AXP2101 && idf.py build)
+```
+
+The AXP2101 example built without source or configuration changes. It uses its in-tree AXP2101 driver and ESP-IDF components. Its generated image uses the example's default 2 MB flash setting and exposes serial logs over the default secondary USB Serial/JTAG console.
+
+In `examples/esp-idf/02_lvgl_demo_v9/main/main.c`, comment out `lv_demo_benchmark();` and uncomment `lv_demo_widgets();`. The example already enables the widgets demo in `sdkconfig.defaults`. Its flash setting is 32 MB. From the vendor repository root, build with:
+
+```bash
+(cd examples/esp-idf/02_lvgl_demo_v9 && idf.py set-target esp32s3 build)
+```
+
+| Example | Build status | Application image |
+| --- | --- | --- |
+| `01_AXP2101` | Pass | `build/axp2101_example.bin` |
+| `01_AXP2101` with power-rail settings preserved | Pass | `build/axp2101_example.bin` |
+| `02_lvgl_demo_v9` | Pass | `build/lvgl_demo_v9.bin` |
+
+The LVGL build emitted warnings for two demo options absent from the resolved LVGL Kconfig and for conflicting section attributes in upstream LVGL source.
+
+### Resolved LVGL example dependencies
+
+Compare the generated `dependencies.lock` with this list before using a rebuild for comparison. The vendor manifest allows the registry to resolve newer versions. The baseline lockfile SHA-256 is `7c933dbabdb079e613dd27b22111210dd62689ca0f5d2273e5d14cf5f56fad3e`.
+
+| Namespace | Components and versions |
+| --- | --- |
+| `idf` | 5.5.6 |
+| `lvgl` | `lvgl` 9.5.0 |
+| `waveshare` | `esp32_s3_touch_amoled_1_75c` 3.0.1, `esp_lcd_touch_cst9217` 2.0.0 |
+| `espressif` | `button` 4.2.3, `cmake_utilities` 0.5.3, `esp_codec_dev` 1.5.11, `esp_io_expander` 1.2.1, `esp_lcd_co5300` 2.2.0, `esp_lcd_panel_io_additions` 1.0.1~1, `esp_lcd_touch` 1.2.1, `esp_lv_decoder` 0.5.1, `esp_lv_fs` 1.0.1, `esp_lvgl_adapter` 0.8.0, `esp_mmap_assets` 2.0.1, `esp_new_jpeg` 1.0.2, `freetype` 2.15.0, `knob` 1.1.0, `libpng` 1.6.59~1, `qoi` 0.20260529.0, `zlib` 1.4.0 |
+
+## Physical checks
+
+| Check | Conditions and evidence | Status |
+| --- | --- | --- |
+| AMOLED rendering | LVGL widgets over USB power, battery disconnected. After a USB power cycle the board owner reported that the dashboard rendered clearly. | Pass |
+| Tap | In the USB-powered LVGL widgets demo, open **Profile**, scroll to **Your skills**, tap the **Team player** switch. The board owner confirmed it toggled. | Pass |
+| Drag | In the USB-powered LVGL widgets demo, drag the **Experience** slider under **Profile → Your skills** and check the thumb tracks the gesture. The board owner confirmed the slider followed the drag. | Pass |
+| USB power telemetry | With the battery disconnected, the unmodified demo rebooted before reporting voltages. The build that preserves rail settings reported 5024 mV VBUS and 3725 mV system voltage in its first settled sample. | Fail with original demo. Pass with rail settings preserved. |
+| Charging telemetry | AXP2101 demo with USB and a confirmed compatible battery. Record `getBattVoltage`, `getBatteryPercent`, `isCharging` and `Charger Status`. | Pending |
+| USB-to-battery transition | LVGL widgets running with USB and compatible battery attached. Unplug USB and verify the display stays on and a widget still responds to touch. | Pending |
+| Battery cold start | Switch the unit completely off with USB disconnected, power on with the PWR button, and verify the widgets render and respond to touch. | Pending |
+
+### Observations from the rev1.1 board
+
+Both vendor images flashed and booted over native USB. The unmodified AXP2101 demo logged `Init PMU SUCCESS!`, then `PMU WRITE FAILED!` and an `ESP_ERROR_CHECK` failure in `pmu_init()`.
+
+For the USB-only telemetry retry, remove `axp2101_configure_outputs()` and its call from `examples/esp-idf/01_AXP2101/main/port_axp2101.cpp`, then rebuild and flash with the battery disconnected. This preserves the PMIC's existing DCDC and LDO settings while keeping the ADC and telemetry code. If the stock demo has already run, fully remove USB power with the battery disconnected before the retry. The modified example reported zero on the initial ADC sample and voltage readings on the following iterations.
+
+```text
+I (1406) AXP2101: isVbusIn: YES
+I (1406) AXP2101: isVbusGood: YES
+I (1416) AXP2101: getVbusVoltage: 5024 mV
+I (1426) AXP2101: getSystemVoltage: 3725 mV
+```
+
+The first LVGL boot after the AXP2101 run left the screen off and logged an I²C pull-up warning. After a 10-second USB power cycle with the battery still disconnected, the warning repeated, then the demo logged `Touch input device registered successfully (IRQ mode: enabled)` and `LVGL task started successfully`.
+
+### USB power and telemetry
+
+1. Inspect and record the marked PCB revision. Begin with the battery disconnected and connect the board using a USB data cable.
+2. Run `idf.py -p /dev/ttyACM0 flash monitor` from the directory of the example being tested. Substitute the board's actual serial port. Follow the [Waveshare flashing guide](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C/Firmware-Flashing) if the board needs download mode.
+3. For AXP2101, keep a complete repeating telemetry sample from the monitor. The power demo leaves the screen off. For LVGL, capture a photo or video of the rendered widgets and record which controls responded. Exit the monitor with `Ctrl+]` before flashing the next example.
+
+### Battery checks
+
+Check the battery datasheet and connector polarity against the board before installing a battery. The board uses a 3.7 V nominal lithium battery with an MX1.25 two-pin connector. The AXP2101 example configures **400 mA charge current and a 4.2 V target**. The board owner identified the pack as XW 702530 (3.7 V nominal, 500 mAh, 4.2 V charge limit). The charge-current rating for this exact pack could not be verified. The charging, USB-to-battery, and battery cold-start checks remain pending. Proceed only with a battery rated for both settings. Follow the [Waveshare installation tutorial](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C#back-cover-removal-and-battery-installation-tutorial).
+
+1. Power off, unplug USB, and install the confirmed compatible battery. Reconnect USB, run the AXP2101 example and capture the charging telemetry from the monitor. Record the battery model and charging conditions with the readings.
+2. Flash the LVGL widgets demo. Confirm a widget responds while USB is connected. Unplug USB and repeat the gesture while watching for a blank screen or restart.
+3. Power off fully and start again using the PWR button while USB stays disconnected. Check rendering and repeat the tap and drag. Keep a photo or video for the battery-only tests because unplugging native USB disconnects its serial monitor.
+
+Keep [issue #2](https://github.com/ajauniskis/voxorb/issues/2) open until the required physical checks are complete. Wired USB microphone work can proceed while battery checks are pending.

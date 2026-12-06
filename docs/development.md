@@ -27,9 +27,9 @@ The build produces `build/voxorb.bin` and `build/voxorb.elf`. The app entry poin
 
 ## Board notes
 
-The working hardware assumption is Waveshare **ESP32-S3-Touch-AMOLED-1.75C V1.0**. Confirm the revision on the physical board. [Official board documentation](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C), [Waveshare V1.0 schematic](https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75C/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf).
+The board owner reported the Waveshare **ESP32-S3-Touch-AMOLED-1.75C** PCB marking as `rev1.1`, and the USB flash probe detected 32 MB of installed flash. The VoxOrb starter image uses a 16 MB flash setting. [Hardware baseline](hardware-baseline.md), [official board documentation](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C).
 
-The image uses a 16 MB flash setting. The schematic identifies U2 as `XM25QH128DHIQT` (128 Mbit), and the vendor's v1.0.2 Arduino build uses 16 MB. Waveshare's board documentation lists 32 MB flash and 8 MB PSRAM. Confirm the installed flash capacity during physical bring-up. [Schematic sheet 1](https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75C/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf), [XMC flash datasheet](https://www.xmcwh.com/uploads/933/XM25QH128D_Ver1.0.pdf#page=5), [Waveshare v1.0.2](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/releases/tag/v1.0.2), [official board specifications](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C#features).
+The published Waveshare V1.0 schematic is the reference for the wiring shown below. [Waveshare V1.0 schematic](https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75C/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf).
 
 | Interface | ESP32-S3 pins |
 | --- | --- |
@@ -40,7 +40,7 @@ The image uses a 16 MB flash setting. The schematic identifies U2 as `XM25QH128D
 | Speaker amplifier | Enable GPIO46 |
 | Native USB | D− GPIO19, D+ GPIO20 |
 
-The BSP header defines the peripheral pins. The schematic shows the native USB wiring and the ES7210 input connections. [BSP 3.0.1 pin definitions](https://github.com/waveshareteam/Waveshare-ESP32-components/blob/fb1948e5d82a6b979b2a410f8680f6600e9e8723/bsp/esp32_s3_touch_amoled_1_75c/include/bsp/esp32_s3_touch_amoled_1_75c.h), [schematic page 1](https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75C/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf#page=1).
+The BSP header defines the peripheral pins. The V1.0 schematic shows the native USB wiring and the ES7210 input connections. [BSP 3.0.1 pin definitions](https://github.com/waveshareteam/Waveshare-ESP32-components/blob/fb1948e5d82a6b979b2a410f8680f6600e9e8723/bsp/esp32_s3_touch_amoled_1_75c/include/bsp/esp32_s3_touch_amoled_1_75c.h), [schematic page 1](https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75C/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf#page=1).
 
 | ES7210 input | Schematic connection |
 | --- | --- |
@@ -85,4 +85,4 @@ ESP-IDF v5.5.6, Waveshare BSP 3.0.1, and Espressif UAC 1.3.2 passed `idf.py buil
 
 ### Physical checks pending
 
-Confirm the board revision and flash capacity, establish flash recovery, and validate display, touch, battery telemetry, and both microphones including PCM slot order. USB enumeration and wired audio streaming on Linux also await hardware testing.
+The [hardware baseline](hardware-baseline.md#physical-checks) tracks display, touch, and power validation. Establish flash recovery before changing the native USB interface. Both microphones, PCM slot order, USB Audio enumeration, and wired audio streaming on Linux still require hardware testing.
