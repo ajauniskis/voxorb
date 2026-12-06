@@ -52,6 +52,8 @@ Compare the generated `dependencies.lock` with this list before using a rebuild 
 | Charging telemetry | AXP2101 demo with USB and a confirmed compatible battery. Record `getBattVoltage`, `getBatteryPercent`, `isCharging` and `Charger Status`. | Pending |
 | USB-to-battery transition | LVGL widgets running with USB and compatible battery attached. Unplug USB and verify the display stays on and a widget still responds to touch. | Pending |
 | Battery cold start | Switch the unit completely off with USB disconnected, power on with the PWR button, and verify the widgets render and respond to touch. | Pending |
+| ROM download entry | Power fully off, hold BOOT while reconnecting USB, then run `python -m esptool --chip esp32s3 --port /dev/ttyACM0 --after no_reset chip_id`. ROM mode enumerated as `303a:1001` (`Espressif USB JTAG/serial debug unit`); esptool identified ESP32-S3 revision v0.2 in USB-Serial/JTAG mode. | Pass |
+| Recovery after TinyUSB | A temporary ESP-IDF 5.5.6 TinyUSB CDC probe enumerated as `303a:4001` (`Espressif Systems Espressif Device`). After a full power-off, holding BOOT while reconnecting USB returned ROM as `303a:1001`; esptool identified ESP32-S3 revision v0.2. The original bootloader, partition table, and app sectors were restored; after watchdog reset, the host again enumerated `303a:1001`. The probe was kept outside the repository. | Pass |
 
 ### Observations from the rev1.1 board
 
