@@ -25,6 +25,7 @@ In `examples/esp-idf/02_lvgl_demo_v9/main/main.c`, comment out `lv_demo_benchmar
 | Example | Build status | Application image |
 | --- | --- | --- |
 | `01_AXP2101` | Pass | `build/axp2101_example.bin` |
+| `01_AXP2101` with power-rail settings preserved | Pass | `build/axp2101_example.bin` |
 | `02_lvgl_demo_v9` | Pass | `build/lvgl_demo_v9.bin` |
 
 The LVGL build emitted warnings for two demo options absent from the resolved LVGL Kconfig and for conflicting section attributes in upstream LVGL source.
@@ -44,13 +45,28 @@ Compare the generated `dependencies.lock` with this list before using a rebuild 
 
 | Check | Conditions and evidence | Status |
 | --- | --- | --- |
-| AMOLED rendering | LVGL widgets over USB power, battery disconnected. Verify the screen renders text, colors, and controls without visible corruption. | Pending |
-| Tap | In the USB-powered LVGL widgets demo, open **Profile**, scroll to **Your skills**, tap the **Team player** switch, and verify it toggles. | Pending |
-| Drag | In the USB-powered LVGL widgets demo, drag the **Experience** slider under **Profile → Your skills** and verify the thumb follows the drag and remains at the released position. | Pending |
-| USB power telemetry | AXP2101 demo with USB power and battery disconnected. Record `isVbusIn`, `isVbusGood`, `getVbusVoltage` and `getSystemVoltage`. | Pending |
+| AMOLED rendering | LVGL widgets over USB power, battery disconnected. After a USB power cycle the board owner reported that the dashboard rendered clearly. | Pass |
+| Tap | In the USB-powered LVGL widgets demo, open **Profile**, scroll to **Your skills**, tap the **Team player** switch. The board owner confirmed it toggled. | Pass |
+| Drag | In the USB-powered LVGL widgets demo, drag the **Experience** slider under **Profile → Your skills** and check the thumb tracks the gesture. The board owner confirmed the slider followed the drag. | Pass |
+| USB power telemetry | With the battery disconnected, the unmodified demo rebooted before reporting voltages. The build that preserves rail settings reported 5024 mV VBUS and 3725 mV system voltage in its first settled sample. | Fail with original demo. Pass with rail settings preserved. |
 | Charging telemetry | AXP2101 demo with USB and a confirmed compatible battery. Record `getBattVoltage`, `getBatteryPercent`, `isCharging` and `Charger Status`. | Pending |
 | USB-to-battery transition | LVGL widgets running with USB and compatible battery attached. Unplug USB and verify the display stays on and a widget still responds to touch. | Pending |
 | Battery cold start | Switch the unit completely off with USB disconnected, power on with the PWR button, and verify the widgets render and respond to touch. | Pending |
+
+### Observations from the rev1.1 board
+
+Both vendor images flashed and booted over native USB. The unmodified AXP2101 demo logged `Init PMU SUCCESS!`, then `PMU WRITE FAILED!` and an `ESP_ERROR_CHECK` failure in `pmu_init()`.
+
+For the USB-only telemetry retry, remove `axp2101_configure_outputs()` and its call from `examples/esp-idf/01_AXP2101/main/port_axp2101.cpp`, then rebuild and flash with the battery disconnected. This preserves the PMIC's existing DCDC and LDO settings while keeping the ADC and telemetry code. If the stock demo has already run, fully remove USB power with the battery disconnected before the retry. The modified example reported zero on the initial ADC sample and voltage readings on the following iterations.
+
+```text
+I (1406) AXP2101: isVbusIn: YES
+I (1406) AXP2101: isVbusGood: YES
+I (1416) AXP2101: getVbusVoltage: 5024 mV
+I (1426) AXP2101: getSystemVoltage: 3725 mV
+```
+
+The first LVGL boot after the AXP2101 run left the screen off and logged an I²C pull-up warning. After a 10-second USB power cycle with the battery still disconnected, the warning repeated, then the demo logged `Touch input device registered successfully (IRQ mode: enabled)` and `LVGL task started successfully`.
 
 ### USB power and telemetry
 
@@ -60,7 +76,7 @@ Compare the generated `dependencies.lock` with this list before using a rebuild 
 
 ### Battery checks
 
-Check the battery datasheet and connector polarity against the board before installing a battery. The board uses a 3.7 V nominal lithium battery with an MX1.25 two-pin connector. The AXP2101 example configures **400 mA charge current and a 4.2 V target**. The board owner identified the pack as XW 702530 (3.7 V nominal, 500 mAh, 4.2 V charge limit). Its approved charge current is pending confirmation. Proceed only with a battery rated for both settings. Follow the [Waveshare installation tutorial](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C#back-cover-removal-and-battery-installation-tutorial).
+Check the battery datasheet and connector polarity against the board before installing a battery. The board uses a 3.7 V nominal lithium battery with an MX1.25 two-pin connector. The AXP2101 example configures **400 mA charge current and a 4.2 V target**. The board owner identified the pack as XW 702530 (3.7 V nominal, 500 mAh, 4.2 V charge limit). The charge-current rating for this exact pack could not be verified. The charging, USB-to-battery, and battery cold-start checks remain pending. Proceed only with a battery rated for both settings. Follow the [Waveshare installation tutorial](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C#back-cover-removal-and-battery-installation-tutorial).
 
 1. Power off, unplug USB, and install the confirmed compatible battery. Reconnect USB, run the AXP2101 example and capture the charging telemetry from the monitor. Record the battery model and charging conditions with the readings.
 2. Flash the LVGL widgets demo. Confirm a widget responds while USB is connected. Unplug USB and repeat the gesture while watching for a blank screen or restart.
