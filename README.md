@@ -10,6 +10,10 @@ The project is at hardware bring-up. The first milestone covers the ESP-IDF buil
 
 Touchscreen controls and firmware mute follow wired audio. Later milestones cover audio processing, USB keyboard shortcuts, product polish, and optional Wi-Fi audio.
 
+## Firmware development
+
+See the [build setup and board notes](docs/development.md) to build the starter firmware on Omarchy Linux.
+
 ## Roadmap
 
 - [GitHub milestones](https://github.com/ajauniskis/voxorb/milestones) track each release stage.
