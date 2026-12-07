@@ -7,25 +7,30 @@ description: Flash VoxOrb firmware or recover the Waveshare ESP32-S3-Touch-AMOLE
 
 Use this skill when flashing the VoxOrb board, diagnosing a failed flash, or changing the native USB interface. Read [the firmware setup](../../../docs/development.md#build-from-a-clean-checkout-on-omarchy-linux) first.
 
-The VoxOrb firmware runs TinyUSB on the native USB port. The board exposes no USB-Serial/JTAG port while it runs, so there is no serial monitor. Every flash uses ROM download mode.
+The VoxOrb firmware runs TinyUSB on the native USB port. Every build logs on UART0 (test pads `TP5` and `TP6`, see the [firmware setup](../../../docs/development.md#usb-microphone)). The dev build (`sdkconfig.dev.defaults`) also adds a CDC serial port for logs, see [dev build with logs](../../../docs/development.md#dev-build-with-logs). Every flash uses ROM download mode.
 
 ## Flash
 
-1. Confirm the attached board is the Waveshare ESP32-S3-Touch-AMOLED-1.75C. In Bash, activate the pinned ESP-IDF environment as documented in the firmware setup, then build the intended checkout:
+1. Confirm the attached board is the Waveshare ESP32-S3-Touch-AMOLED-1.75C. In Bash, activate the pinned ESP-IDF environment as documented in the firmware setup, then build the dev build. During development, flash the dev build so CDC logs work. Use the command in [dev build with logs](../../../docs/development.md#dev-build-with-logs):
 
    ```bash
-   idf.py build
+   idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev \
+     -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults" build
    ```
+
+   Shipped (non-dev) builds use plain `idf.py build`. They have the composite descriptors without the CDC port. Do not flash a non-dev build during development.
 
 2. Enter ROM download mode using the procedure below. Confirm the ROM port with esptool before flashing.
 
 3. Set `PORT` to the detected `/dev/serial/by-id/` symlink when available, or the current `/dev/ttyACM*` node. Check read and write access from the process that will flash it, then flash:
 
    ```bash
-   idf.py -p "$PORT" flash
+   idf.py -B build-dev -p "$PORT" flash
    ```
 
-4. After the flash, confirm the board re-enumerates as `303a:564f` (`VoxOrb`) with `lsusb -d 303a:564f`. If it still shows `303a:1001`, release **BOOT**, fully power-cycle the board, and check again.
+   For a shipped (non-dev) build, use `idf.py -p "$PORT" flash` with the default build directory.
+
+4. After the flash, confirm the board re-enumerates as `303a:564f` (`VoxOrb`) with `lsusb -d 303a:564f`. If it still shows `303a:1001`, release **BOOT**, fully power-cycle the board, and check again. On a dev build, the CDC log port appears as a second `cdc_acm` node once the board enumerates. Lines are sent only while a host has the port open and asserts DTR. Read it with pyserial, which asserts DTR by default: `serial.Serial("/dev/serial/by-id/usb-Espressif_VoxOrb_12345678-if02", 115200)`. Plain `cat` doesn't assert DTR, so it gets nothing. CDC ignores the baud rate.
 
 If the port disappears or changes, resolve the symlink again and check access on the new node. A per-device ACL must be reapplied when Linux recreates the node.
 
@@ -42,7 +47,7 @@ Use this for every flash, and when the firmware fails to enumerate.
    python -m serial.tools.list_ports -v
    ```
 
-   On the rev1.1 board, ROM mode enumerates as `303a:1001` (`Espressif USB JTAG/serial debug unit`) and creates `/dev/ttyACM0` with Linux `cdc_acm`. This is the same USB identity as the USB-Serial/JTAG port of earlier firmware, so confirm ROM mode with esptool rather than `lsusb` alone.
+   On the rev1.1 board, ROM mode enumerates as `303a:1001` (`Espressif USB JTAG/serial debug unit`) and creates `/dev/ttyACM0` with Linux `cdc_acm`. Confirm ROM mode with esptool rather than `lsusb` alone, because `303a:1001` is also the identity of the board's USB-Serial/JTAG controller.
 
 4. Once the ROM serial port is present, identify the chip before flashing:
 
@@ -56,6 +61,8 @@ If the serial port exists but esptool reports `Permission denied`, check `id -nG
 
 Do not erase the full flash unless the task specifically requires it.
 
-Recovery when the VoxOrb firmware fails to enumerate is pending hardware verification.
+BOOT recovery is verified on the rev1.1 board. A deliberately broken image dropped off USB, the BOOT procedure reached ROM mode, and a fresh flash enumerated as `303a:564f` after a power cycle.
+
+The release build (composite, no CDC port) enumerates as `303a:564f` after a power cycle, and a 5-second `arecord` returns cleanly. Confirm it across repeated power cycles before treating it as release-ready.
 
 Reference: [Waveshare flashing guide](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C/Firmware-Flashing) and [Waveshare FAQ](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C/FAQ).

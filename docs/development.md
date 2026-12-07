@@ -25,6 +25,13 @@ idf.py build
 
 The build produces `build/voxorb.bin` and `build/voxorb.elf`. The app entry point starts the USB microphone and, when the codec is present, ES7210 capture. From a new shell, set the Python `PATH` as above and source `export.sh` again before building.
 
+## Build configs
+
+Every build uses the composite USB descriptors, with the microphone on interfaces 0–1. That keeps the USB layout fixed when HID is added later. Only the dev build adds the CDC log port.
+
+- **Dev (`build-dev`):** the configuration used during development. It adds a CDC serial log port on interfaces 2–3. Build it with `idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults" build`. See [dev build with logs](#dev-build-with-logs).
+- **Release 0.1 (`build`):** plain `idf.py build`. It has no CDC port, and logs go only to UART0.
+
 ## Board notes
 
 The board owner reported the Waveshare **ESP32-S3-Touch-AMOLED-1.75C** PCB marking as `rev1.1`, and the USB flash probe detected 32 MB of installed flash. The VoxOrb starter image uses a 16 MB flash setting. [Hardware baseline](hardware-baseline.md), [official board documentation](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C).
@@ -67,11 +74,11 @@ cc -std=c11 -Wall -Wextra -Werror -I main main/audio_capture.c \
 
 ## USB microphone
 
-The firmware enumerates as a microphone-only USB Audio Class device through `espressif/usb_device_uac` 1.3.2. The version is pinned in `main/idf_component.yml` and `dependencies.lock`. The device has no speaker endpoint. Its one microphone channel is 48 kHz, 16-bit PCM. `sdkconfig.defaults` sets the identity: vendor `303a` (Espressif), product ID `564f`, and product string `VoxOrb`. The product ID is a project choice and isn't registered with Espressif.
+The firmware enumerates as a USB Audio Class device through `espressif/usb_device_uac` 1.3.2. It has a microphone and no speaker, and every build uses the composite descriptors in `main/usb/`. The version is pinned in `main/idf_component.yml` and `dependencies.lock`. The device has no speaker endpoint. Its one microphone channel is 48 kHz, 16-bit PCM. `sdkconfig.defaults` sets the identity: vendor `303a` (Espressif), product ID `564f`, and product string `VoxOrb`. The product ID is a project choice and isn't registered with Espressif.
 
 The microphone callback returns silence. The capture buffer isn't connected to USB yet, which comes in a later slice of [issue #6](https://github.com/ajauniskis/voxorb/issues/6). The descriptor has no feedback endpoint, so the host can't adjust its rate to the board clock. Drift handling is still open.
 
-The firmware logs to UART0. The USB-Serial/JTAG secondary console is disabled because TinyUSB owns that port, so the board exposes no serial port over USB. Flash it with the BOOT-button ROM procedure in the [flash and recovery skill](../.agents/skills/flash-recovery/SKILL.md).
+Every build logs to UART0 at 115200 8N1. The V1.0 schematic puts the UART0 signals on test pads, not a header: `TP6` is U0TXD (GPIO43) and `TP5` is U0RXD (GPIO44). Next to them are `GND` and `VCC3V3` pads. Connect a 3.3 V USB-UART adapter with its RX to `TP6`, its TX to `TP5`, and GND to GND. Don't connect the 5 V pad. Confirm these pads on the rev1.1 board before relying on them. TinyUSB owns the USB-Serial/JTAG port, so it has no log console. Flash the board with the BOOT-button ROM procedure in the [flash and recovery skill](../.agents/skills/flash-recovery/SKILL.md).
 
 Check enumeration and a short recording on Linux:
 
@@ -81,16 +88,33 @@ arecord -l
 arecord -D hw:VoxOrb,0 -f S16_LE -r 48000 -c 1 -d 5 /tmp/voxorb.wav
 ```
 
+### Dev build with logs
+
+`main/Kconfig.projbuild` defines `VOXORB_USB_CDC_LOG`. The dev overlay `sdkconfig.dev.defaults` turns it on, which adds a CDC serial port on interfaces 2–3 next to the microphone on interfaces 0–1. The release build leaves the CDC port out. The log writer sends each ESP log line to UART0 and also to the CDC port while a host has it open. It drops CDC lines when the buffer is full, so logging never blocks the audio path.
+
+```bash
+idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev \
+  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults" build
+```
+
+The composite descriptors live in `main/usb/`. The identity is written there too, because the component hides its identity options in this mode. Keep it in sync with `sdkconfig.defaults`.
+
+### Screen indicator
+
+The AMOLED shows a microphone icon. It is grey when the host isn't pulling audio and green while the host streams. The microphone callback marks each pull, and the icon turns grey when pulls stop for 500 ms. The icon doesn't show whether the host is mounted, so it can't tell an unplugged board from a host that never opened the stream.
+
 ## Verification
 
 Use the [VoxOrb flash and recovery skill](../.agents/skills/flash-recovery/SKILL.md) for flashing and ROM download recovery. ROM download mode enumerates as `303a:1001`, and esptool identifies the ESP32-S3.
 
 Build host: Omarchy 4.6.0 (x86-64) with Python 3.13.18, CMake 4.5.1, Ninja 1.13.2, and the ESP-IDF-installed Xtensa GCC 14.2.0.
 
-ESP-IDF v5.5.6, Waveshare BSP 3.0.1, and `usb_device_uac` 1.3.2 pass `idf.py build`. The build emits upstream CMake policy warnings and three TinyUSB warnings about unused buffers in its microphone-only audio driver. QEMU boots to `Firmware baseline ready`, then logs `USB microphone initialization failed` because QEMU has no USB PHY.
+ESP-IDF v5.5.6, Waveshare BSP 3.0.1, and `usb_device_uac` 1.3.2 pass `idf.py build`. The build emits upstream CMake policy warnings and three TinyUSB warnings about unused buffers in its audio driver. QEMU boots to `Firmware baseline ready` on UART0, then logs `USB microphone initialization failed` because QEMU has no USB PHY.
 
 ### Physical checks pending
 
 The [hardware baseline](hardware-baseline.md#physical-checks) tracks display, touch, and power validation. Establish flash recovery before changing the native USB interface.
 
-On the rev1.1 board, the USB microphone enumerates as `303a:564f` (`VoxOrb`), ALSA lists it, and a 5-second `arecord` returns 240,000 mono frames of silence without error. Pending: a BOOT-button reflash, BOOT recovery when enumeration fails, both microphones and PCM slot order, and audible streaming ([issue #6](https://github.com/ajauniskis/voxorb/issues/6) H2–H3).
+On the rev1.1 board, the USB microphone enumerates as `303a:564f` (`VoxOrb`), ALSA lists it, and a 5-second `arecord` returns 240,000 mono frames of silence without error. Verified on hardware: H1 (enumeration and a silent recording), H4 (BOOT-button reflash over installed firmware), and H5 (a deliberately broken image dropped off USB, and BOOT recovery with a fresh flash enumerated after a power cycle).
+
+QEMU smoke passes on both builds. The release build (composite, no CDC port) is flashed. It enumerates as `303a:564f` after a power cycle, and a 5-second `arecord` returns 240,000 frames. Enumeration across repeated power cycles is still to confirm. Also pending: both microphones and PCM slot order, audible streaming, and the capture buffer overrun, which grows at 48 kHz because nothing reads it yet ([issue #6](https://github.com/ajauniskis/voxorb/issues/6) H2–H3).
