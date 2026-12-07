@@ -52,20 +52,27 @@ Compare the generated `dependencies.lock` with this list before using a rebuild 
 | Charging telemetry | AXP2101 demo with USB and a confirmed compatible battery. Record `getBattVoltage`, `getBatteryPercent`, `isCharging` and `Charger Status`. | Pending |
 | USB-to-battery transition | LVGL widgets running with USB and compatible battery attached. Unplug USB and verify the display stays on and a widget still responds to touch. | Pending |
 | Battery cold start | Switch the unit completely off with USB disconnected, power on with the PWR button, and verify the widgets render and respond to touch. | Pending |
-| Microphone channel mapping | Follow the capture procedure below on the rev1.1 board. | Pending |
+| Microphone channel mapping | Follow the capture procedure below on the rev1.1 board. | Inconclusive |
 
 ### Microphone channel mapping
 
-Diagnostic source: Waveshare [`05_Spec_Analyzer`](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/tree/c2f5ee1bc721417e126f26630eef7ad45d19d56c/examples/esp-idf/05_Spec_Analyzer) at pinned commit `c2f5ee1bc721417e126f26630eef7ad45d19d56c`. Capture raw interleaved stereo S16 PCM at 48 kHz, without downmixing or rescaling. For each physical microphone, capture a 5-second quiet window and a 5-second 1 kHz tone window. Generate the tone with `speaker-test -t sine -f 1000 -c 1`; keep playback volume and speaker position consistent, placing the speaker about 2 cm from one physical microphone at a time. Each channel should contain 240,000 frames per window.
+Diagnostic source: Waveshare [`05_Spec_Analyzer`](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/tree/c2f5ee1bc721417e126f26630eef7ad45d19d56c/examples/esp-idf/05_Spec_Analyzer) at pinned commit `c2f5ee1bc721417e126f26630eef7ad45d19d56c`. Capture raw interleaved stereo S16 PCM at 48 kHz, without downmixing or rescaling. For each physical microphone, capture a 5-second quiet window and a 5-second 1 kHz tone window. Generate the tone with `speaker-test -t sine -f 1000 -c 1`; each channel should contain 240,000 frames per window.
 
 For each channel, calculate its baseline-relative increase as `20*log10(tone_RMS / quiet_RMS)`. Accept the physical mic-to-PCM-channel assignment only when the intended channel's increase minus the other channel's increase is at least 6 dB. If it does not meet the threshold, repeat with the tone closer and quieter; if separation remains below threshold, record the result as inconclusive. Record frame counts and both channels' quiet/tone RMS values below. Do not commit audio samples.
 
-| Physical microphone | Quiet frames (ch0 / ch1) | Tone frames (ch0 / ch1) | PCM channel 0: quiet / tone RMS | PCM channel 1: quiet / tone RMS | Mapping / status |
+| Physical microphone / capture | Quiet frames (ch0 / ch1) | Tone frames (ch0 / ch1) | PCM channel 0: quiet / tone RMS | PCM channel 1: quiet / tone RMS | Gain ch0 / ch1; dominant channel; separation |
 | --- | --- | --- | --- | --- | --- |
-| MIC1 |  |  |  |  | Pending |
-| MIC2 |  |  |  |  | Pending |
+| MIC1 initial, 10% volume | 240,000 / 240,000 | 240,000 / 240,000 | 19.53 / 686.73 | 19.40 / 648.16 | 30.92 / 30.48 dB; ch0; 0.44 dB |
+| MIC1 retry, 5% volume | 240,000 / 240,000 | 240,000 / 240,000 | 14.97 / 342.03 | 14.64 / 322.76 | 27.18 / 26.87 dB; ch0; 0.31 dB |
+| MIC2 initial, 10% volume | 240,000 / 240,000 | 240,000 / 240,000 | 16.28 / 50.58 | 16.14 / 63.89 | 9.85 / 11.95 dB; ch1; 2.10 dB |
+| MIC2 retry, 5% volume | 240,000 / 240,000 | 240,000 / 240,000 | 15.32 / 97.95 | 14.18 / 94.79 | 16.12 / 16.50 dB; ch1; 0.39 dB |
 
-**Schematic expectation only:** PCB MIC2 routes to ES7210 MIC1, and PCB MIC1 routes to ES7210 MIC2. This does not establish PCM channel order; the physical measurements above remain pending.
+Playback came from a Razer Nari headphone driver inside the headphone cup enclosing the board, rather than a standalone speaker positioned by one mic in an open setup. The MIC1 retry used the same placement at lower volume; the MIC2 retry moved the driver closer to physical MIC2. Both ES7210 inputs were enabled in the diagnostic runtime. Channel dominance changed as expected across the two trial positions, but all four separations were below the required 6 dB threshold. The cup likely allowed strong acoustic crosstalk between microphones; this is a possible explanation, not a confirmed cause. **Physical mic-to-PCM mapping remains inconclusive.** No PCM samples were committed.
+
+**Schematic expectation only:** PCB MIC2 routes to ES7210 MIC1, and PCB MIC1 routes to ES7210 MIC2. This does not establish PCM channel order.
+
+| ROM download entry | Power fully off, hold BOOT while reconnecting USB, then run `python -m esptool --chip esp32s3 --port /dev/ttyACM0 --after no_reset chip_id`. ROM mode enumerated as `303a:1001` (`Espressif USB JTAG/serial debug unit`); esptool identified ESP32-S3 revision v0.2 in USB-Serial/JTAG mode. | Pass |
+| Recovery after TinyUSB | A temporary ESP-IDF 5.5.6 TinyUSB CDC probe enumerated as `303a:4001` (`Espressif Systems Espressif Device`). After a full power-off, holding BOOT while reconnecting USB returned ROM as `303a:1001`; esptool identified ESP32-S3 revision v0.2. The original bootloader, partition table, and app sectors were restored; after watchdog reset, the host again enumerated `303a:1001`. The probe was kept outside the repository. | Pass |
 
 ### Observations from the rev1.1 board
 

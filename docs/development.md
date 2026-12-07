@@ -73,6 +73,8 @@ The probe checks compilation and linking with a microphone-only descriptor confi
 
 ## Verification
 
+Use the [VoxOrb flash and recovery skill](../.agents/skills/flash-recovery/SKILL.md) for normal flashing and ROM download recovery. A temporary, uncommitted TinyUSB CDC probe enumerated as `303a:4001`; ROM recovery enumerated as `303a:1001` and esptool identified the ESP32-S3. The original flash sectors were restored after the check.
+
 Build host was Omarchy 4.6.0 (x86-64) with Python 3.13.18, CMake 4.5.1, Ninja 1.13.2, and the ESP-IDF-installed Xtensa GCC 14.2.0. Both builds emitted an upstream CMake policy warning.
 
 ### Clean-checkout starter build
