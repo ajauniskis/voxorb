@@ -1,1 +1,1 @@
-idf_component_register(SRCS "main.c" PRIV_REQUIRES log)
+idf_component_register(SRCS "main.c" "audio_capture.c" PRIV_REQUIRES log)

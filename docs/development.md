@@ -23,7 +23,7 @@ idf.py --version
 idf.py build
 ```
 
-The build produces `build/voxorb.bin` and `build/voxorb.elf`. The app entry point calls a read-only BSP getter to exercise linkage and logs a boot message. From a new shell, set the Python `PATH` as above and source `export.sh` again before building.
+The build produces `build/voxorb.bin` and `build/voxorb.elf`. The app entry point starts ES7210 capture when the codec is present. From a new shell, set the Python `PATH` as above and source `export.sh` again before building.
 
 ## Board notes
 
@@ -51,6 +51,73 @@ The BSP header defines the peripheral pins. The V1.0 schematic shows the native 
 
 The physical inputs describe the analog wiring. Captured PCM slot order is pending a recording from each microphone during audio bring-up. [Schematic page 1](https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75C/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf#page=1).
 
+## Microphone capture
+
+Firmware opens the Waveshare BSP microphone at 48 kHz, signed 16-bit stereo, with the vendor spectrum analyzer's 24 dB input gain. The pinned ES7210 driver enables MIC1 and MIC2 and uses two standard Philips I²S slots in this mode. The driver uses its multichannel TDM mode for more than two enabled inputs. The capture boundary retains both PCM slots in wire order. Physical microphone placement for each PCM slot remains inconclusive. [Waveshare spectrum analyzer](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/tree/c2f5ee1bc721417e126f26630eef7ad45d19d56c/examples/esp-idf/05_Spec_Analyzer)
+
+The consumer can read whole frames without blocking. The buffer holds 2,048 frames (about 43 ms) and retains queued frames when new frames arrive at capacity. The counters measure frames dropped on write and frames unavailable on read. Both counters are logged every 10 seconds. With no consumer, the buffer fills and the overrun count increases as expected.
+
+Run the host capture-boundary test from the repo root.
+
+```bash
+cc -std=c11 -Wall -Wextra -Werror -I main main/audio_capture.c \
+  tests/audio_capture_test.c -o /tmp/voxorb-capture-test
+/tmp/voxorb-capture-test
+```
+
+### Local board recording
+
+Use a disposable checkout to build this diagnostic with the production capture producer and a serial snapshot consumer. The normal image only logs counters. The diagnostic sends audio after an explicit host command.
+
+```bash
+cp tools/mic_snapshot.c main/
+sed -i 's/"audio_capture.c"/"audio_capture.c" "mic_snapshot.c"/; s/PRIV_REQUIRES log/PRIV_REQUIRES log esp_driver_usb_serial_jtag/' main/CMakeLists.txt
+sed -i '/^void app_main(void)/i void mic_snapshot(void);' main/main.c
+python - <<'PYTHON'
+from pathlib import Path
+path = Path("main/main.c")
+source = path.read_text()
+begin = source.index("    for (;;)", source.index("void app_main(void)"))
+path.write_text(source[:begin] + "    mic_snapshot();\n}\n")
+PYTHON
+cat >> sdkconfig.defaults <<'CONFIG'
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+CONFIG
+idf.py -B build-snapshot -D SDKCONFIG=sdkconfig.snapshot build
+idf.py -B build-snapshot -D SDKCONFIG=sdkconfig.snapshot -p /dev/ttyACM0 flash
+```
+
+Close the serial monitor and substitute the actual USB Serial/JTAG port for `/dev/ttyACM0`. Run the following from the activated ESP-IDF environment for each five-second recording. Pick a fresh filename for each window and keep the result outside the checkout.
+
+```bash
+umask 077
+python - /dev/ttyACM0 /tmp/voxorb-quiet.s16le <<'PYTHON'
+import sys
+from pathlib import Path
+
+import serial
+
+port, output = sys.argv[1:]
+with serial.Serial(port, timeout=15, write_timeout=2) as board:
+    board.reset_input_buffer()
+    board.write(b"?")
+    if board.readline() != b"VOXORB_READY\n":
+        raise SystemExit("Snapshot diagnostic did not respond")
+    board.write(b"R")
+    if board.readline() != b"VOXORB_PCM\n":
+        raise SystemExit("Snapshot failed or the capture buffer overran")
+    audio = board.read(5 * 48000 * 2 * 2)
+    if len(audio) != 5 * 48000 * 2 * 2:
+        raise SystemExit(f"Incomplete snapshot: {len(audio)} bytes")
+with Path(output).open("xb") as sample:
+    sample.write(audio)
+PYTHON
+```
+
+Each successful file contains 240,000 interleaved frames. Use `aplay -t raw -f S16_LE -r 48000 -c 2 /tmp/voxorb-quiet.s16le` to listen. Follow the [hardware baseline](hardware-baseline.md#microphone-channel-mapping) for repeated quiet and isolated 1 kHz captures. Record speech at 20–60 cm with typical keyboard or fan noise before choosing a channel or changing gain. Flash the normal image after collecting local evidence.
+
 ## USB Audio compatibility build
 
 Run the probe in a temporary clean clone with the same activated ESP-IDF environment. Add `espressif/usb_device_uac: "==1.3.2"` under `dependencies` in `main/idf_component.yml`. Append these lines to `sdkconfig.defaults`. [Espressif UAC 1.3.2](https://components.espressif.com/components/espressif/usb_device_uac/versions/1.3.2/readme).
@@ -62,7 +129,7 @@ CONFIG_UAC_SAMPLE_RATE=48000
 CONFIG_UAC_BIT_RESOLUTION_16=y
 ```
 
-Include `usb_device_uac.h` in `main/main.c` and add a call in `app_main()` after the BSP getter so the linker includes the UAC implementation. Then run `idf.py build` in the temporary clone.
+Include `usb_device_uac.h` in `main/main.c` and add a call in `app_main()` at the start so the linker includes the UAC implementation. Then run `idf.py build` in the temporary clone.
 
 ```c
 uac_device_config_t config = {0};
