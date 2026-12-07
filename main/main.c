@@ -1,9 +1,81 @@
+#include "audio_capture_input.h"
 #include "bsp/esp-bsp.h"
+#include "esp_codec_dev_defaults.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+static const char *TAG = "voxorb";
+
+static void capture_task(void *arg)
+{
+    esp_codec_dev_handle_t microphone = arg;
+    audio_capture_frame_t frames[AUDIO_CAPTURE_SAMPLE_RATE / 100];
+
+    for (;;) {
+        int result = esp_codec_dev_read(microphone, frames, sizeof(frames));
+        if (result != ESP_CODEC_DEV_OK) {
+            audio_capture_note_read_failure();
+            ESP_LOGW(TAG, "Microphone read failed (%d)", result);
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+        audio_capture_submit(frames, sizeof(frames) / sizeof(frames[0]));
+    }
+}
 
 void app_main(void)
 {
-    // Exercise BSP linkage without initializing the display or touch controller.
-    (void)bsp_display_get_input_dev();
-    ESP_LOGI("voxorb", "Firmware baseline ready");
+    ESP_LOGI(TAG, "Firmware baseline ready");
+
+    // Probe before asking the BSP to initialize the codec, which assumes board hardware.
+    if (bsp_i2c_init() != ESP_OK ||
+        i2c_master_probe(bsp_i2c_get_handle(), ES7210_CODEC_DEFAULT_ADDR >> 1, 50) != ESP_OK) {
+        ESP_LOGW(TAG, "ES7210 unavailable");
+        return;
+    }
+
+    // The ES7210 uses two Philips I2S slots when its two onboard inputs are enabled.
+    const i2s_std_config_t i2s = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(AUDIO_CAPTURE_SAMPLE_RATE),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,
+                                                     I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = {
+            .mclk = BSP_I2S_MCLK,
+            .bclk = BSP_I2S_SCLK,
+            .ws = BSP_I2S_LCLK,
+            .dout = BSP_I2S_DOUT,
+            .din = BSP_I2S_DSIN,
+        },
+    };
+    if (bsp_audio_init(&i2s) != ESP_OK) {
+        ESP_LOGE(TAG, "I2S initialization failed");
+        return;
+    }
+
+    esp_codec_dev_handle_t microphone = bsp_audio_codec_microphone_init();
+    esp_codec_dev_sample_info_t format = {
+        .sample_rate = AUDIO_CAPTURE_SAMPLE_RATE,
+        .bits_per_sample = 16,
+        .channel = 2,
+    };
+    if (!microphone ||
+        esp_codec_dev_set_in_gain(microphone, 24.0f) != ESP_CODEC_DEV_OK ||
+        esp_codec_dev_open(microphone, &format) != ESP_CODEC_DEV_OK) {
+        ESP_LOGE(TAG, "Microphone initialization failed");
+        return;
+    }
+    if (xTaskCreate(capture_task, "capture", 4096, microphone, 5, NULL) != pdPASS) {
+        esp_codec_dev_close(microphone);
+        ESP_LOGE(TAG, "Microphone capture task failed to start");
+        return;
+    }
+    ESP_LOGI(TAG, "ES7210 capture started at 48000 Hz, 16-bit stereo");
+
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(10000));
+        const audio_capture_stats_t stats = audio_capture_stats();
+        ESP_LOGI(TAG, "Capture buffer frames: underrun=%u overrun=%u",
+                 stats.underrun_frames, stats.overrun_frames);
+    }
 }

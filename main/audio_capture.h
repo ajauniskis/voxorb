@@ -1,0 +1,23 @@
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+enum {
+    AUDIO_CAPTURE_SAMPLE_RATE = 48000,
+    AUDIO_CAPTURE_CAPACITY = 2048,
+};
+
+typedef struct {
+    int16_t pcm[2];
+} audio_capture_frame_t;
+
+typedef struct {
+    unsigned underrun_frames;
+    unsigned overrun_frames;
+    unsigned read_failures;
+} audio_capture_stats_t;
+
+// Single consumer, nonblocking. Returns the number of frames copied.
+size_t audio_capture_read(audio_capture_frame_t *frames, size_t count);
+audio_capture_stats_t audio_capture_stats(void);
