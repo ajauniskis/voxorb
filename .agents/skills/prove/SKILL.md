@@ -9,3 +9,11 @@ description: Collect and publish proof when opening or updating any VoxOrb pull 
 2. **Exercise the change.** Check the behavior or outcome the PR claims and capture what you observed. Use a screenshot for a visual change, a targeted test result or log for behavior, and a checked link, rendered output, or transcript of a documented command for documentation and workflow changes. If a claim depends on physical hardware, capture board evidence separately or mark the specific check as pending. The startup log establishes that firmware boots.
 3. **Publish the evidence.** Put it under `## Evidence` in the PR body. Include the tested SHA, the commands or steps, the observed result, and a short verbatim excerpt or a reviewer-accessible artifact. Redact secrets and personal data. Record failed or blocked checks and keep the PR in draft while required proof is missing.
 4. **Verify the PR.** Confirm the GitHub PR body contains the evidence and its head matches the tested SHA. After a push, rerun the checks and refresh the evidence before requesting review.
+
+## Microphone capture proof
+
+Consult the issue’s acceptance criteria and the [hardware baseline](../../../docs/hardware-baseline.md#microphone-channel-mapping) before asking for a physical test. Carry forward applicable measurements and their status. Repeat a test when the current change or acceptance criteria require fresh evidence.
+
+For the serial recording diagnostic, first verify the `?` → `VOXORB_READY` handshake. Then request a five-second capture and confirm the host receives 960,000 bytes for 48 kHz stereo S16 PCM. If the handshake fails, check the installed ESP-IDF driver’s input validation and the initialization result before changing board settings. Keep raw recordings local and publish measurements or log excerpts.
+
+Use distinct samples in both PCM slots as evidence that the capture path preserves two channels. Use the isolated-tone procedure in the hardware baseline when the claim requires assigning physical microphones to PCM slots. Report the mapping as inconclusive when the measurements fall below the documented threshold.

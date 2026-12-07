@@ -5,6 +5,8 @@ description: Build VoxOrb and verify ESP32-S3 firmware startup locally in Espres
 
 # VoxOrb QEMU smoke test
 
+Run the firmware build after meaningful firmware changes once the build is available. Use the smoke test when verifying startup in emulation.
+
 1. Open a Bash shell in the VoxOrb checkout. Activate the pinned ESP-IDF environment from [Firmware development](../../../docs/development.md#build-from-a-clean-checkout-on-omarchy-linux). Check that `idf.py --version` reports the documented version.
 
 2. Check for Espressif's Xtensa QEMU. If missing, install it with the activated ESP-IDF toolchain, then activate the environment again. For host dependencies, see the [ESP-IDF QEMU guide](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32s3/api-guides/tools/qemu.html).
@@ -34,4 +36,4 @@ description: Build VoxOrb and verify ESP32-S3 firmware startup locally in Espres
    )
    ```
 
-Report the QEMU boot result separately from hardware checks. Display, touch, microphone capture, and USB audio require the Waveshare board.
+Report build, QEMU boot, and physical hardware results separately. List pending hardware checks. Display, touch, microphone capture, and USB audio require the Waveshare board.

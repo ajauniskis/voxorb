@@ -5,7 +5,7 @@ description: Flash VoxOrb firmware or recover the Waveshare ESP32-S3-Touch-AMOLE
 
 # Flash and recover VoxOrb
 
-Use this skill when flashing the VoxOrb board, diagnosing a failed flash, or changing the native USB interface. Read [the firmware setup](../../../docs/development.md#build-from-a-clean-checkout-on-omarchy-linux) and [the roadmap](../../../docs/PLAN.md#15-development-roadmap) first.
+Use this skill when flashing the VoxOrb board, diagnosing a failed flash, or changing the native USB interface. Read [the firmware setup](../../../docs/development.md#build-from-a-clean-checkout-on-omarchy-linux) first.
 
 ## Flash normally
 
@@ -16,13 +16,13 @@ Use this skill when flashing the VoxOrb board, diagnosing a failed flash, or cha
    idf.py build
    ```
 
-3. Set `PORT` to the detected port (for example, `/dev/ttyACM0`), then flash and monitor:
+3. Set `PORT` to the detected `/dev/serial/by-id/` symlink when available, or the current `/dev/ttyACM*` node. Check read and write access from the process that will flash it, then flash and monitor:
 
    ```bash
    idf.py -p "$PORT" flash monitor
    ```
 
-4. Confirm the expected boot output. Exit the monitor with **Ctrl+]** before another flash.
+4. After reset, confirm the expected boot output. If the port disappeared, resolve the symlink again and check access on the new node. A per-device ACL must be reapplied when Linux recreates the node. Exit the monitor with **Ctrl+]** before another flash.
 
 ## Enter ROM download mode
 
