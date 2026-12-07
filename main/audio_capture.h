@@ -15,6 +15,7 @@ typedef struct {
 typedef struct {
     unsigned underrun_frames;
     unsigned overrun_frames;
+    unsigned read_failures;
 } audio_capture_stats_t;
 
 // Single consumer, nonblocking. Returns the number of frames copied.

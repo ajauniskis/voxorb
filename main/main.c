@@ -15,6 +15,7 @@ static void capture_task(void *arg)
     for (;;) {
         int result = esp_codec_dev_read(microphone, frames, sizeof(frames));
         if (result != ESP_CODEC_DEV_OK) {
+            audio_capture_note_read_failure();
             ESP_LOGW(TAG, "Microphone read failed (%d)", result);
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;

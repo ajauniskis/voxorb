@@ -11,6 +11,12 @@ static atomic_uint read_position;
 static atomic_uint write_position;
 static atomic_uint underrun_frames;
 static atomic_uint overrun_frames;
+static atomic_uint read_failures;
+
+void audio_capture_note_read_failure(void)
+{
+    atomic_fetch_add_explicit(&read_failures, 1, memory_order_relaxed);
+}
 
 void audio_capture_submit(const audio_capture_frame_t *frames, size_t count)
 {
@@ -46,5 +52,6 @@ audio_capture_stats_t audio_capture_stats(void)
     return (audio_capture_stats_t) {
         .underrun_frames = atomic_load_explicit(&underrun_frames, memory_order_relaxed),
         .overrun_frames = atomic_load_explicit(&overrun_frames, memory_order_relaxed),
+        .read_failures = atomic_load_explicit(&read_failures, memory_order_relaxed),
     };
 }

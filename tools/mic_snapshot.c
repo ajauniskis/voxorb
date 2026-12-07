@@ -52,6 +52,7 @@ void mic_snapshot(void)
             continue;
         }
 
+        const unsigned read_failures = audio_capture_stats().read_failures;
         // Discard any audio retained before the explicit recording command.
         audio_capture_read(snapshot, AUDIO_CAPTURE_CAPACITY);
         const unsigned overrun = audio_capture_stats().overrun_frames;
@@ -64,7 +65,9 @@ void mic_snapshot(void)
             vTaskDelay(1);
         }
 
-        if (recorded != total || audio_capture_stats().overrun_frames != overrun) {
+        const audio_capture_stats_t stats = audio_capture_stats();
+        if (recorded != total || stats.overrun_frames != overrun ||
+            stats.read_failures != read_failures) {
             send_bytes(failed, sizeof(failed) - 1);
             continue;
         }
