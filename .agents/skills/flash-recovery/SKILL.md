@@ -5,7 +5,7 @@ description: Flash VoxOrb firmware or recover the Waveshare ESP32-S3-Touch-AMOLE
 
 # Flash and recover VoxOrb
 
-Use this skill when flashing the VoxOrb board, diagnosing a failed flash, or changing the native USB interface. Read [the firmware setup](../../../docs/development.md#build-from-a-clean-checkout-on-omarchy-linux) and [the roadmap](../../../docs/PLAN.md#15-development-roadmap) first.
+Use this skill when flashing the VoxOrb board, diagnosing a failed flash, or changing the native USB interface. Read [the firmware setup](../../../docs/development.md#build-from-a-clean-checkout-on-omarchy-linux) first.
 
 ## Flash normally
 
