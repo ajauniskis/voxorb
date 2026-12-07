@@ -5,14 +5,16 @@
 int main(void)
 {
     const audio_capture_frame_t input = {{-32768, 32767}};
-    audio_capture_frame_t output;
+    const audio_capture_frame_t second_input = {{1000, -500}};
+    int16_t mono[2];
     audio_capture_submit(&input, 1);
-    assert(audio_capture_read(&output, 1) == 1);
-    assert(output.pcm[0] == -32768);
-    assert(output.pcm[1] == 32767);
+    audio_capture_submit(&second_input, 1);
+    assert(audio_capture_read_mono(mono, 2) == 2);
+    assert(mono[0] == 0);
+    assert(mono[1] == 250);
 
-    // Begin one frame into the buffer so the full transfer crosses its end.
-    assert(audio_capture_read(&output, 1) == 0);
+    assert(audio_capture_read_mono(mono, 1) == 0);
+    assert(mono[0] == 0);
     audio_capture_frame_t incoming[AUDIO_CAPTURE_CAPACITY + 1];
     audio_capture_frame_t outgoing[AUDIO_CAPTURE_CAPACITY + 1];
     for (size_t i = 0; i < AUDIO_CAPTURE_CAPACITY + 1; ++i) {

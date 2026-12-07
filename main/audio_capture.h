@@ -20,4 +20,6 @@ typedef struct {
 
 // Single consumer, nonblocking. Returns the number of frames copied.
 size_t audio_capture_read(audio_capture_frame_t *frames, size_t count);
+// Reads mono averages, zero-filling unavailable frames; returns frames copied.
+size_t audio_capture_read_mono(int16_t *samples, size_t count);
 audio_capture_stats_t audio_capture_stats(void);

@@ -52,8 +52,9 @@ Compare the generated `dependencies.lock` with this list before using a rebuild 
 | Charging telemetry | AXP2101 demo with USB and a confirmed compatible battery. Record `getBattVoltage`, `getBatteryPercent`, `isCharging` and `Charger Status`. | Pending |
 | USB-to-battery transition | LVGL widgets running with USB and compatible battery attached. Unplug USB and verify the display stays on and a widget still responds to touch. | Pending |
 | Battery cold start | Switch the unit completely off with USB disconnected, power on with the PWR button, and verify the widgets render and respond to touch. | Pending |
-| Microphone channel mapping | Needs a capture path on the rev1.1 board. The repo has none yet. | Inconclusive |
+| Microphone channel mapping | Needs raw stereo capture on the rev1.1 board. The USB microphone exposes the averaged mono signal, which cannot identify physical channel order. | Inconclusive |
 | USB microphone enumeration | Firmware from [issue #29](https://github.com/ajauniskis/voxorb/issues/29) flashed over ROM mode. `lsusb` shows `303a:564f` (`VoxOrb`). ALSA lists card `VoxOrb`, and PipeWire lists `alsa_input.usb-Espressif_VoxOrb_12345678-00.mono-fallback` at `s16le 1ch 48000Hz`. `arecord -D hw:VoxOrb,0 -f S16_LE -r 48000 -c 1 -d 5` returned 240,000 frames of silence without error. The descriptor has one IN endpoint, no speaker endpoint, and no feedback endpoint. | Pass (silent) |
+| USB microphone streaming (issue #30 H2–H3) | Pending on rev1.1 hardware. Record 15 seconds with `arecord -D hw:VoxOrb,0 -f S16_LE -r 48000 -c 1 -d 15 /tmp/voxorb-15s.wav`; note whether speech at 20–40 cm is intelligible, whether the clip has clicks, gaps, or distortion, and the logged underrun/overrun frame totals. No clip details are recorded yet. | Pending |
 | USB microphone reflash and recovery | With the USB microphone firmware installed, reflash using the BOOT-button procedure. Then confirm ROM recovery works when the firmware fails to enumerate. | Pending |
 
 ### Microphone channel mapping

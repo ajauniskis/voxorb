@@ -15,12 +15,11 @@ void usb_log_start(void);
 
 static const char *TAG = "voxorb";
 
-// ponytail: always silent. Upgrade: read the capture buffer with audio_capture_read(),
-// average the two ES7210 channels, and return the real frames (issue #6).
 static esp_err_t usb_mic_input(uint8_t *buf, size_t len, size_t *bytes_read, void *ctx)
 {
     (void)ctx;
     memset(buf, 0, len);
+    audio_capture_read_mono((int16_t *)buf, len / sizeof(int16_t));
     *bytes_read = len;
     ui_note_mic_pull();
     return ESP_OK;
@@ -102,7 +101,7 @@ void app_main(void)
         ESP_LOGE(TAG, "Microphone capture task failed to start");
         return;
     }
-    ESP_LOGI(TAG, "ES7210 capture started at 48000 Hz, 16-bit stereo");
+    ESP_LOGI(TAG, "ES7210 capture started at 48000 Hz, 16-bit stereo; USB output is mono");
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(10000));

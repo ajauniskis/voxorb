@@ -47,6 +47,21 @@ size_t audio_capture_read(audio_capture_frame_t *frames, size_t count)
     return copied;
 }
 
+size_t audio_capture_read_mono(int16_t *samples, size_t count)
+{
+    size_t copied = 0;
+    for (size_t i = 0; i < count; ++i) {
+        audio_capture_frame_t frame;
+        if (audio_capture_read(&frame, 1) == 1) {
+            samples[i] = ((int32_t)frame.pcm[0] + frame.pcm[1]) / 2;
+            ++copied;
+        } else {
+            samples[i] = 0;
+        }
+    }
+    return copied;
+}
+
 audio_capture_stats_t audio_capture_stats(void)
 {
     return (audio_capture_stats_t) {
