@@ -4,6 +4,7 @@
 #include "audio_capture.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -32,9 +33,15 @@ void mic_snapshot(void)
     audio_capture_frame_t *snapshot = heap_caps_malloc(total * sizeof(*snapshot), MALLOC_CAP_SPIRAM);
     const usb_serial_jtag_driver_config_t usb = {
         .tx_buffer_size = 4096,
-        .rx_buffer_size = 64,
+        .rx_buffer_size = 128, // The driver requires more than one 64-byte packet.
     };
-    if (!snapshot || usb_serial_jtag_driver_install(&usb) != ESP_OK) {
+    if (!snapshot) {
+        ESP_LOGE("mic_snapshot", "Could not allocate the PCM snapshot in PSRAM");
+        return;
+    }
+    esp_err_t err = usb_serial_jtag_driver_install(&usb);
+    if (err != ESP_OK) {
+        ESP_LOGE("mic_snapshot", "USB serial initialization failed: %s", esp_err_to_name(err));
         free(snapshot);
         return;
     }
