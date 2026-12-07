@@ -30,6 +30,21 @@ The VoxOrb firmware runs TinyUSB on the native USB port. Every build logs on UAR
 
    For a shipped (non-dev) build, use `idf.py -p "$PORT" flash` with the default build directory.
 
+   Before flashing, check that the same process can access the port:
+
+   ```bash
+   test -r "$PORT" && test -w "$PORT"
+   ```
+
+   If access is denied, check `id -nG` and `stat -c '%A %U:%G %n' "$PORT"`. For the current Linux device node, grant only the current user read/write access with a temporary ACL, then retry the port check and esptool:
+
+   ```bash
+   sudo setfacl -m "u:$(id -un):rw" "$PORT"
+   test -r "$PORT" && test -w "$PORT"
+   ```
+
+   If the agent environment blocks `sudo` (for example, `no new privileges`), stop and ask the user to run that exact ACL command in a host terminal. Do not retry privilege escalation from the sandbox. The ACL applies only to this device node; resolve `$PORT` and reapply it after USB re-enumeration.
+
 4. After the flash, confirm the board re-enumerates as `303a:564f` (`VoxOrb`) with `lsusb -d 303a:564f`. If it still shows `303a:1001`, release **BOOT**, fully power-cycle the board, and check again. On a dev build, the CDC log port appears as a second `cdc_acm` node once the board enumerates. Lines are sent only while a host has the port open and asserts DTR. Read it with pyserial, which asserts DTR by default: `serial.Serial("/dev/serial/by-id/usb-Espressif_VoxOrb_12345678-if02", 115200)`. Plain `cat` doesn't assert DTR, so it gets nothing. CDC ignores the baud rate.
 
 If the port disappears or changes, resolve the symlink again and check access on the new node. A per-device ACL must be reapplied when Linux recreates the node.
