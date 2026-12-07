@@ -53,7 +53,8 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count)
     for (size_t i = 0; i < count; ++i) {
         audio_capture_frame_t frame;
         if (audio_capture_read(&frame, 1) == 1) {
-            samples[i] = ((int32_t)frame.pcm[0] + frame.pcm[1]) / 2;
+            const int32_t boosted = (((int32_t)frame.pcm[0] + frame.pcm[1]) / 2) * 4;
+            samples[i] = boosted > INT16_MAX ? INT16_MAX : boosted < INT16_MIN ? INT16_MIN : boosted;
             ++copied;
         } else {
             samples[i] = 0;

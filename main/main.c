@@ -91,7 +91,7 @@ void app_main(void)
         .channel = 2,
     };
     if (!microphone ||
-        esp_codec_dev_set_in_gain(microphone, 24.0f) != ESP_CODEC_DEV_OK ||
+        esp_codec_dev_set_in_gain(microphone, 33.0f) != ESP_CODEC_DEV_OK ||
         esp_codec_dev_open(microphone, &format) != ESP_CODEC_DEV_OK) {
         ESP_LOGE(TAG, "Microphone initialization failed");
         return;
