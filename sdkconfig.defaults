@@ -1,2 +1,16 @@
 CONFIG_IDF_TARGET="esp32s3"
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+# Logs go to UART0 (GPIO43 TX, GPIO44 RX, 115200 8N1). TinyUSB owns the USB-Serial/JTAG port, so the secondary console is off.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+# Display framebuffers live in the octal PSRAM.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+# Every build uses the project's composite descriptors (main/usb/), so HID can be added later without changing the USB layout.
+# The component hides its identity options in this mode, so the identity lives in main/usb/usb_descriptors.c.
+CONFIG_USB_DEVICE_UAC_AS_PART=y
+CONFIG_UAC_SPEAKER_CHANNEL_NUM=0
+CONFIG_UAC_MIC_CHANNEL_NUM=1
+CONFIG_UAC_SAMPLE_RATE=48000
+CONFIG_UAC_BIT_RESOLUTION_16=y

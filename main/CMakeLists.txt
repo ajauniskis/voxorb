@@ -1,1 +1,17 @@
-idf_component_register(SRCS "main.c" "audio_capture.c" PRIV_REQUIRES log)
+set(srcs "main.c" "audio_capture.c" "ui.c" "usb/usb_descriptors.c")
+if(CONFIG_VOXORB_USB_CDC_LOG)
+    list(APPEND srcs "usb/usb_log.c")
+endif()
+
+# TinyUSB calls our tud_descriptor_* callbacks, and the linker would drop those objects from a
+# static archive because nothing references them when it scans main.
+idf_component_register(SRCS ${srcs} PRIV_REQUIRES log esp_timer espressif__tinyusb WHOLE_ARCHIVE)
+
+# AS_PART: the UAC component no longer adds its own TinyUSB config and descriptors.
+# TinyUSB and the UAC component still need its UAC headers, so point them there.
+idf_component_get_property(tusb_lib espressif__tinyusb COMPONENT_LIB)
+idf_component_get_property(uac_dir espressif__usb_device_uac COMPONENT_DIR)
+idf_component_get_property(uac_lib espressif__usb_device_uac COMPONENT_LIB)
+target_include_directories(${tusb_lib} PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/usb" "${uac_dir}/tusb_uac")
+target_include_directories(${uac_lib} PRIVATE "${uac_dir}/tusb_uac")
