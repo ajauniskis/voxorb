@@ -23,7 +23,7 @@ idf.py --version
 idf.py build
 ```
 
-The build produces `build/voxorb.bin` and `build/voxorb.elf`. The app entry point starts ES7210 capture when the codec is present. From a new shell, set the Python `PATH` as above and source `export.sh` again before building.
+The build produces `build/voxorb.bin` and `build/voxorb.elf`. The app entry point starts the USB microphone and, when the codec is present, ES7210 capture. From a new shell, set the Python `PATH` as above and source `export.sh` again before building.
 
 ## Board notes
 
@@ -55,7 +55,7 @@ The physical inputs describe the analog wiring. Captured PCM slot order is pendi
 
 Firmware opens the Waveshare BSP microphone at 48 kHz, signed 16-bit stereo, with the vendor spectrum analyzer's 24 dB input gain. The pinned ES7210 driver enables MIC1 and MIC2 and uses two standard Philips I²S slots in this mode. The driver uses its multichannel TDM mode for more than two enabled inputs. The capture boundary retains both PCM slots in wire order. Physical microphone placement for each PCM slot remains inconclusive. [Waveshare spectrum analyzer](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/tree/c2f5ee1bc721417e126f26630eef7ad45d19d56c/examples/esp-idf/05_Spec_Analyzer)
 
-The consumer can read whole frames without blocking. The buffer holds 2,048 frames (about 43 ms) and retains queued frames when new frames arrive at capacity. The counters measure frames dropped on write and frames unavailable on read. Both counters are logged every 10 seconds. With no consumer, the buffer fills and the overrun count increases as expected.
+The consumer can read whole frames without blocking. The buffer holds 2,048 frames (about 43 ms) and retains queued frames when new frames arrive at capacity. The counters measure frames dropped on write and frames unavailable on read. Both counters are logged every 10 seconds. The USB microphone does not read this buffer yet, so the buffer fills and the overrun count increases.
 
 Run the host capture-boundary test from the repo root.
 
@@ -65,132 +65,32 @@ cc -std=c11 -Wall -Wextra -Werror -I main main/audio_capture.c \
 /tmp/voxorb-capture-test
 ```
 
-### Local board recording
+## USB microphone
 
-Use the [VoxOrb flash and recovery skill](../.agents/skills/flash-recovery/SKILL.md) for both flashes. Close any serial monitor before flashing and confirm the board's USB Serial/JTAG port. If the running firmware no longer exposes that port, follow the ROM download procedure in the skill.
+The firmware enumerates as a microphone-only USB Audio Class device through `espressif/usb_device_uac` 1.3.2. The version is pinned in `main/idf_component.yml` and `dependencies.lock`. The device has no speaker endpoint. Its one microphone channel is 48 kHz, 16-bit PCM. `sdkconfig.defaults` sets the identity: vendor `303a` (Espressif), product ID `564f`, and product string `VoxOrb`. The product ID is a project choice and isn't registered with Espressif.
 
-First build the normal image from the intended checkout with `idf.py build`. In a separate disposable checkout of the same revision, build the serial diagnostic with the production capture producer. The diagnostic sends audio after an explicit host command.
+The microphone callback returns silence. The capture buffer isn't connected to USB yet, which comes in a later slice of [issue #6](https://github.com/ajauniskis/voxorb/issues/6). The descriptor has no feedback endpoint, so the host can't adjust its rate to the board clock. Drift handling is still open.
 
-```bash
-(
-set -e
-python - <<'PYTHON'
-from pathlib import Path
+The firmware logs to UART0. The USB-Serial/JTAG secondary console is disabled because TinyUSB owns that port, so the board exposes no serial port over USB. Flash it with the BOOT-button ROM procedure in the [flash and recovery skill](../.agents/skills/flash-recovery/SKILL.md).
 
-cmake = Path("main/CMakeLists.txt")
-app = Path("main/main.c")
-registration = cmake.read_text()
-source = app.read_text()
-normal_registration = 'idf_component_register(SRCS "main.c" "audio_capture.c" PRIV_REQUIRES log)'
-normal_entry = "void app_main(void)\n"
-normal_loop = """    for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(10000));
-        const audio_capture_stats_t stats = audio_capture_stats();
-        ESP_LOGI(TAG, "Capture buffer frames: underrun=%u overrun=%u",
-                 stats.underrun_frames, stats.overrun_frames);
-    }
-"""
-if (registration.count(normal_registration) != 1
-        or source.count(normal_entry) != 1
-        or source.count(normal_loop) != 1):
-    raise SystemExit("Snapshot recipe no longer matches the firmware")
-
-cmake.write_text(registration.replace(normal_registration,
-    'idf_component_register(SRCS "main.c" "audio_capture.c" "mic_snapshot.c" '
-    'PRIV_REQUIRES log esp_driver_usb_serial_jtag)'))
-app.write_text(source.replace(normal_entry, "void mic_snapshot(void);\n\n" + normal_entry)
-    .replace(normal_loop, "    mic_snapshot();\n"))
-Path("main/mic_snapshot.c").write_bytes(Path("tools/mic_snapshot.c").read_bytes())
-PYTHON
-cat > sdkconfig.snapshot.defaults <<'CONFIG'
-CONFIG_SPIRAM=y
-CONFIG_SPIRAM_MODE_OCT=y
-CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
-CONFIG
-idf.py -B build-snapshot -D SDKCONFIG=sdkconfig.snapshot \
-  -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.snapshot.defaults' build
-)
-```
-
-Set `PORT` to the detected USB Serial/JTAG port before flashing, for example `/dev/ttyACM0`.
+Check enumeration and a short recording on Linux:
 
 ```bash
-idf.py -B build-snapshot -D SDKCONFIG=sdkconfig.snapshot \
-  -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.snapshot.defaults' -p "$PORT" flash
+lsusb -d 303a:564f
+arecord -l
+arecord -D hw:VoxOrb,0 -f S16_LE -r 48000 -c 1 -d 5 /tmp/voxorb.wav
 ```
-
-If the board stays in ROM mode after flashing, release **BOOT** and fully power-cycle it. Check the port again before recording. Run the following from the activated ESP-IDF environment for each five-second recording. Pick a fresh filename for each window and keep the result outside the checkout.
-
-```bash
-umask 077
-python - "$PORT" /tmp/voxorb-quiet.s16le <<'PYTHON'
-import sys
-from pathlib import Path
-
-import serial
-
-port, output = sys.argv[1:]
-expected_bytes = 5 * 48000 * 2 * 2
-with serial.Serial(port, timeout=15, write_timeout=2) as board:
-    board.reset_input_buffer()
-    board.write(b"?")
-    if board.readline() != b"VOXORB_READY\n":
-        raise SystemExit("Snapshot diagnostic did not respond")
-    board.write(b"R")
-    if board.readline() != b"VOXORB_PCM\n":
-        raise SystemExit("Snapshot failed, timed out, or lost capture data")
-    audio = board.read(expected_bytes)
-    if len(audio) != expected_bytes:
-        raise SystemExit(f"Incomplete snapshot: {len(audio)} bytes")
-with Path(output).open("xb") as sample:
-    sample.write(audio)
-PYTHON
-```
-
-Each successful file contains 240,000 interleaved frames. Use `aplay -t raw -f S16_LE -r 48000 -c 2 /tmp/voxorb-quiet.s16le` to listen. Follow the [hardware baseline](hardware-baseline.md#microphone-channel-mapping) for repeated quiet and isolated 1 kHz captures. Record speech at 20–60 cm with typical keyboard or fan noise before choosing a channel or changing gain.
-
-After collecting local evidence, return to the original checkout and restore its normal firmware. Close any serial monitor and confirm `PORT` again.
-
-```bash
-idf.py build && idf.py -p "$PORT" flash monitor
-```
-
-Confirm `Firmware baseline ready` and `ES7210 capture started at 48000 Hz, 16-bit stereo`, then exit the monitor with **Ctrl+]**. If the flash leaves the board in ROM mode, exit the monitor, release **BOOT**, fully power-cycle, check the port, and run `idf.py -p "$PORT" monitor` to verify startup.
-
-## USB Audio compatibility build
-
-Run the probe in a temporary clean clone with the same activated ESP-IDF environment. Add `espressif/usb_device_uac: "==1.3.2"` under `dependencies` in `main/idf_component.yml`. Append these lines to `sdkconfig.defaults`. [Espressif UAC 1.3.2](https://components.espressif.com/components/espressif/usb_device_uac/versions/1.3.2/readme).
-
-```ini
-CONFIG_UAC_SPEAKER_CHANNEL_NUM=0
-CONFIG_UAC_MIC_CHANNEL_NUM=1
-CONFIG_UAC_SAMPLE_RATE=48000
-CONFIG_UAC_BIT_RESOLUTION_16=y
-```
-
-Include `usb_device_uac.h` in `main/main.c` and add a call in `app_main()` at the start so the linker includes the UAC implementation. Then run `idf.py build` in the temporary clone.
-
-```c
-uac_device_config_t config = {0};
-ESP_ERROR_CHECK(uac_device_init(&config));
-```
-
-The probe checks compilation and linking with a microphone-only descriptor configuration. It supplies no microphone samples. USB Audio implementation and host testing are tracked in [issue #6](https://github.com/ajauniskis/voxorb/issues/6).
 
 ## Verification
 
-Use the [VoxOrb flash and recovery skill](../.agents/skills/flash-recovery/SKILL.md) for normal flashing and ROM download recovery. A temporary, uncommitted TinyUSB CDC probe enumerated as `303a:4001`; ROM recovery enumerated as `303a:1001` and esptool identified the ESP32-S3. The original flash sectors were restored after the check.
+Use the [VoxOrb flash and recovery skill](../.agents/skills/flash-recovery/SKILL.md) for flashing and ROM download recovery. ROM download mode enumerates as `303a:1001`, and esptool identifies the ESP32-S3.
 
-Build host was Omarchy 4.6.0 (x86-64) with Python 3.13.18, CMake 4.5.1, Ninja 1.13.2, and the ESP-IDF-installed Xtensa GCC 14.2.0. Both builds emitted an upstream CMake policy warning.
+Build host: Omarchy 4.6.0 (x86-64) with Python 3.13.18, CMake 4.5.1, Ninja 1.13.2, and the ESP-IDF-installed Xtensa GCC 14.2.0.
 
-### Clean-checkout starter build
-
-ESP-IDF v5.5.6 and Waveshare BSP 3.0.1 passed `idf.py build` from a fresh clone. The rebuilt project left `dependencies.lock` unchanged. The ELF contains `bsp_display_get_input_dev`.
-
-### USB Audio dependency build
-
-ESP-IDF v5.5.6, Waveshare BSP 3.0.1, and Espressif UAC 1.3.2 passed `idf.py build` in the temporary clone. The probe resolved TinyUSB `0.19.0~3` and retained all starter component versions. TinyUSB emitted three warnings about unused buffers in the microphone-only configuration.
+ESP-IDF v5.5.6, Waveshare BSP 3.0.1, and `usb_device_uac` 1.3.2 pass `idf.py build`. The build emits upstream CMake policy warnings and three TinyUSB warnings about unused buffers in its microphone-only audio driver. QEMU boots to `Firmware baseline ready`, then logs `USB microphone initialization failed` because QEMU has no USB PHY.
 
 ### Physical checks pending
 
-The [hardware baseline](hardware-baseline.md#physical-checks) tracks display, touch, and power validation. Establish flash recovery before changing the native USB interface. Both microphones, PCM slot order, USB Audio enumeration, and wired audio streaming on Linux still require hardware testing.
+The [hardware baseline](hardware-baseline.md#physical-checks) tracks display, touch, and power validation. Establish flash recovery before changing the native USB interface.
+
+On the rev1.1 board, the USB microphone enumerates as `303a:564f` (`VoxOrb`), ALSA lists it, and a 5-second `arecord` returns 240,000 mono frames of silence without error. Pending: a BOOT-button reflash, BOOT recovery when enumeration fails, both microphones and PCM slot order, and audible streaming ([issue #6](https://github.com/ajauniskis/voxorb/issues/6) H2–H3).

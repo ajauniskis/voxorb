@@ -1,11 +1,24 @@
+#include <string.h>
+
 #include "audio_capture_input.h"
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "usb_device_uac.h"
 
 static const char *TAG = "voxorb";
+
+// ponytail: always silent. Upgrade: read the capture buffer with audio_capture_read(),
+// average the two ES7210 channels, and return the real frames (issue #6).
+static esp_err_t usb_mic_input(uint8_t *buf, size_t len, size_t *bytes_read, void *ctx)
+{
+    (void)ctx;
+    memset(buf, 0, len);
+    *bytes_read = len;
+    return ESP_OK;
+}
 
 static void capture_task(void *arg)
 {
@@ -27,6 +40,13 @@ static void capture_task(void *arg)
 void app_main(void)
 {
     ESP_LOGI(TAG, "Firmware baseline ready");
+
+    // Start USB first so the microphone enumerates even when the codec is absent.
+    uac_device_config_t uac = {.input_cb = usb_mic_input};
+    if (uac_device_init(&uac) != ESP_OK) {
+        ESP_LOGE(TAG, "USB microphone initialization failed");
+        return;
+    }
 
     // Probe before asking the BSP to initialize the codec, which assumes board hardware.
     if (bsp_i2c_init() != ESP_OK ||

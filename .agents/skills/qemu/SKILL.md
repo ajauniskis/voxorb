@@ -36,4 +36,6 @@ Run the firmware build after meaningful firmware changes once the build is avail
    )
    ```
 
+QEMU has no USB PHY. In the USB microphone firmware, TinyUSB init fails after `Firmware baseline ready`, the log shows `USB microphone initialization failed`, and `app_main` returns before the codec starts. The smoke test passes because it checks only the baseline line.
+
 Report build, QEMU boot, and physical hardware results separately. List pending hardware checks. Display, touch, microphone capture, and USB audio require the Waveshare board.
