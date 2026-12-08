@@ -40,7 +40,7 @@ Use `MAJOR.MINOR.PATCH — <main change>` as the title. Start the body with an o
 
 Follow the opener with applicable sections in this order: **Breaking Changes**, **Features**, **Improvements**, and **Fixes**. Explain upgrade steps under breaking changes. Write one bullet per user-visible outcome and link the relevant PR in the bullet. Put noteworthy internal work in a collapsed **Other Changes** section. Omit empty sections. Include a short **Compatibility and Validation** section when board support, USB host behavior, or test limits matter. Cite checks for the candidate and distinguish QEMU startup from physical USB audio testing. End with a GitHub `previous...new` compare link when there is a previous release.
 
-Use the bare version as the Git tag (for example, `0.1.0`). Show the proposed bump and exact tag, the reason for the bump, the target SHA, and the draft title and notes. Wait for explicit approval of the version and publication. If the maintainer chooses another version, update the preview and obtain approval for the revised release.
+Use the bare version as the Git tag (for example, `0.1.0`). Post the complete proposed release title and notes in the chat, along with the exact tag, bump rationale, and target SHA. Ask whether to publish this version with these notes or make changes. Wait for explicit approval to publish. If the maintainer requests changes to the notes or version, apply them and post the complete revised preview for approval.
 
 ## Publish and verify
 
