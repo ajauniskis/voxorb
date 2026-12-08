@@ -1,0 +1,34 @@
+[changelog]
+body = """
+{% for entry in commits | commit_groups(groups=commit_parsers_groups) %}
+{% if entry.group == "Other Changes" %}
+<details>
+<summary>Other Changes</summary>
+{% else %}
+## {{ entry.group }}
+{% endif %}
+
+{% for commit in entry.commits -%}
+- {{ commit.message | split(pat="\n") | first | trim | upper_first }}
+{% endfor -%}
+{% if entry.group == "Other Changes" %}
+</details>
+{% endif %}
+{% endfor %}
+"""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = false
+ignore_tags = ".*"
+commit_preprocessors = [
+    { pattern = '\(#([0-9]+)\)(\n|$)', replace = '([#${1}](https://github.com/ajauniskis/voxorb/pull/${1}))${2}' },
+]
+commit_parsers = [
+    { field = "breaking", pattern = "true", group = "Breaking Changes" },
+    { message = "^feat", group = "Features" },
+    { message = "^(perf|refactor)", group = "Improvements" },
+    { message = "^fix", group = "Fixes" },
+    { message = ".*", group = "Other Changes" },
+]
