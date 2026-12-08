@@ -1,21 +1,28 @@
-# VoxOrb
+<h1 align="center">VoxOrb</h1>
 
-VoxOrb is a desktop USB microphone in development for dictation, voice chat, and everyday recording. It runs custom ESP-IDF firmware on the Waveshare ESP32-S3-Touch-AMOLED-1.75C, which has two onboard microphones and a 1.75-inch AMOLED touchscreen.
+<p align="center"><strong>Turn a tiny AMOLED board into your Linux USB mic.</strong></p>
 
-The first release targets a standard USB Audio Class microphone with 48 kHz, 16-bit mono output. On Linux, VoxOrb should work with ALSA and PipeWire so apps such as Voxtype and Discord can use it without a custom driver or background service.
+<p align="center">
+  <img src="docs/voxorb-hero.svg" width="760" alt="VoxOrb’s green on-screen microphone icon surrounded by illustrated audio waveforms">
+</p>
 
-## Project status
+<p align="center">
+  <a href="INSTALL.md"><strong>Install VoxOrb</strong></a> ·
+  <a href="https://github.com/ajauniskis/voxorb/releases/latest">Get the firmware</a>
+</p>
 
-The project is at hardware bring-up. The first milestone covers the ESP-IDF build setup, board peripherals, microphone channels, and flash recovery. The next milestone is to stream real microphone audio over USB and verify recording, reconnects, and continuous operation on Linux.
+After flashing VoxOrb, plug the board into your computer and choose **VoxOrb** as your input. Dictate a note, join a voice call, or record a clip. The mic icon on the board turns **green** while audio streams over USB and goes **gray** when the stream stops.
 
-Touchscreen controls and firmware mute follow wired audio. Later milestones cover audio processing, USB keyboard shortcuts, product polish, and optional Wi-Fi audio.
+VoxOrb mixes the board’s two built-in mics into a single 48 kHz, 16-bit mono input. Linux picks it up through ALSA and PipeWire with its built-in USB audio driver.
 
-## Firmware development
+## Get it on your board
 
-See the [build setup and board notes](docs/development.md) to build the starter firmware on Omarchy Linux. The [hardware baseline](docs/hardware-baseline.md) records the Waveshare display, touch, and power checks.
+You’ll need a **Waveshare ESP32-S3-Touch-AMOLED-1.75C**, a USB data cable, and a Linux computer. The [install guide](INSTALL.md) has flash commands and a copy-paste prompt for an agent-assisted install. [Waveshare board details](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C)
 
-## Roadmap
+Wired speech recording has been tested on Linux with the rev1.1 board. [Compatibility and ongoing tests](https://github.com/ajauniskis/voxorb/issues/7)
 
-- [GitHub milestones](https://github.com/ajauniskis/voxorb/milestones) track each release stage.
-- [GitHub issues](https://github.com/ajauniskis/voxorb/issues) contain implementation tasks, acceptance criteria, and blocking dependencies.
-- [Hardware bring-up](https://github.com/ajauniskis/voxorb/milestone/1) is the starting milestone.
+## Help and development
+
+Maintained by [@ajauniskis](https://github.com/ajauniskis). Report problems in [GitHub Issues](https://github.com/ajauniskis/voxorb/issues) with your board revision, firmware release, and Linux distribution.
+
+[Build from source](docs/development.md) · [Hardware test notes](docs/hardware-baseline.md) · [Roadmap](https://github.com/ajauniskis/voxorb/milestones)
