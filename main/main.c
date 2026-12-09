@@ -11,6 +11,7 @@
 
 #if CONFIG_VOXORB_USB_CDC_LOG
 void usb_log_start(void);
+void usb_debug_start(void);
 #endif
 
 static const char *TAG = "voxorb";
@@ -78,6 +79,9 @@ void app_main(void)
     }
 
     ui_start();
+#if CONFIG_VOXORB_USB_CDC_LOG
+    usb_debug_start();
+#endif
 
     // Probe before asking the BSP to initialize the codec, which assumes board hardware.
     if (bsp_i2c_init() != ESP_OK ||

@@ -99,6 +99,25 @@ idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev \
 
 The composite descriptors live in `main/usb/`. The identity is written there too, because the component hides its identity options in this mode. Keep it in sync with `sdkconfig.defaults`.
 
+### Dev screen capture and taps
+
+Close any serial monitor on the dev CDC port before running the tool. Use the ESP-IDF
+Python environment for pyserial. Replace the port below with your VoxOrb entry from
+`/dev/serial/by-id/` when available. On a freshly booted board, this sequence saves
+the unmuted screen, taps the microphone icon, and saves the muted screen.
+
+```bash
+port=/dev/ttyACM0
+python tools/voxorb_screen.py --port "$port" screen /tmp/voxorb-unmuted.png
+python tools/voxorb_screen.py --port "$port" tap 233 233
+python tools/voxorb_screen.py --port "$port" screen /tmp/voxorb-muted.png
+```
+
+Tap coordinates are LVGL pixels from the top left. The tool saves a 466 × 466 PNG
+from the active LVGL screen. CDC log output pauses during each framed reply.
+The capture shows LVGL output. Checking the AMOLED panel and physical touch
+still requires the board.
+
 ### Screen indicator
 
 Tap the AMOLED microphone icon to mute or unmute VoxOrb. The icon is red when muted, green when streaming unmuted, and grey when idle and unmuted. The microphone callback marks each pull, and the stream indicator times out when pulls stop for 500 ms. The icon doesn't show whether the host is mounted, so it can't tell an unplugged board from a host that never opened the stream.

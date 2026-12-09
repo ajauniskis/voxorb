@@ -1,0 +1,64 @@
+import io
+import struct
+import unittest
+import zlib
+
+from tools import voxorb_screen as screen
+
+
+class Port:
+    def __init__(self, response):
+        self.input = io.BytesIO(response)
+        self.written = b""
+
+    def write(self, data):
+        self.written += data
+
+    def read(self, size):
+        return self.input.read(size)
+
+    def read_until(self, expected=b"\n", size=None):
+        data = bytearray()
+        while size is None or len(data) < size:
+            byte = self.read(1)
+            if not byte:
+                break
+            data += byte
+            if data.endswith(expected):
+                break
+        return bytes(data)
+
+
+class ScreenTest(unittest.TestCase):
+    def test_screenshot(self):
+        pixels = b"\x00\xf8\xe0\x07\x1f\x00" + bytes(screen.SCREEN_BYTES - 6)
+        port = Port(b"CDC log text\n" + screen.FRAME_START + screen.SCREEN_HEADER
+                    + pixels + screen.SCREEN_END)
+        png = screen.encode_png(screen.exchange(port, b"screen"))
+        self.assertEqual(port.written, b"\0screen\n")
+        self.assertEqual(struct.unpack_from(">II", png, 16), (466, 466))
+        idat_size, kind = struct.unpack_from(">I4s", png, 33)
+        self.assertEqual(kind, b"IDAT")
+        scanlines = zlib.decompress(png[41:41 + idat_size])
+        self.assertEqual(scanlines[:10], b"\x00\xff\x00\x00\x00\xff\x00\x00\x00\xff")
+        self.assertEqual(len(scanlines), (466 * 3 + 1) * 466)
+
+    def test_tap(self):
+        port = Port(screen.FRAME_START + b"OK\n")
+        self.assertIsNone(screen.exchange(port, b"tap 233 233"))
+        self.assertEqual(port.written, b"\0tap 233 233\n")
+
+    def test_failed_frames(self):
+        for response, error in (
+            (b"CDC log text\n", "No reply"),
+            (screen.FRAME_START + b"SCREEN 466 466 1\n", "Invalid"),
+            (screen.FRAME_START + b"ERROR display unavailable\n", "display unavailable"),
+            (screen.FRAME_START + screen.SCREEN_HEADER + b"\x00", "Incomplete"),
+            (screen.FRAME_START + screen.SCREEN_HEADER + bytes(screen.SCREEN_BYTES), "Incomplete"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                screen.exchange(Port(response), b"screen")
+
+
+if __name__ == "__main__":
+    unittest.main()
