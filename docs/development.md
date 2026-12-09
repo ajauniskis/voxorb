@@ -101,7 +101,7 @@ The composite descriptors live in `main/usb/`. The identity is written there too
 
 ### Screen indicator
 
-The AMOLED shows a microphone icon. It is grey when the host isn't pulling audio and green while the host streams. The microphone callback marks each pull, and the icon turns grey when pulls stop for 500 ms. The icon doesn't show whether the host is mounted, so it can't tell an unplugged board from a host that never opened the stream.
+Tap the AMOLED microphone icon to mute or unmute VoxOrb. The icon is red when muted, green when streaming unmuted, and grey when idle and unmuted. The microphone callback marks each pull, and the stream indicator times out when pulls stop for 500 ms. The icon doesn't show whether the host is mounted, so it can't tell an unplugged board from a host that never opened the stream.
 
 ## Verification
 
