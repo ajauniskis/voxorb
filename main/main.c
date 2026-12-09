@@ -15,10 +15,26 @@ void usb_log_start(void);
 
 static const char *TAG = "voxorb";
 
+static void usb_mic_set_mute(uint32_t mute, void *ctx)
+{
+    (void)ctx;
+    audio_capture_set_muted(mute != 0);
+}
+
+static uint32_t usb_mic_get_mute(void *ctx)
+{
+    (void)ctx;
+    return audio_capture_is_muted();
+}
+
+void tud_mount_cb(void)
+{
+    audio_capture_set_muted(false);
+}
+
 static esp_err_t usb_mic_input(uint8_t *buf, size_t len, size_t *bytes_read, void *ctx)
 {
     (void)ctx;
-    memset(buf, 0, len);
     audio_capture_read_mono((int16_t *)buf, len / sizeof(int16_t));
     *bytes_read = len;
     ui_note_mic_pull();
@@ -50,7 +66,11 @@ void app_main(void)
     ESP_LOGI(TAG, "Firmware baseline ready");
 
     // Start USB first so the microphone enumerates even when the codec is absent.
-    uac_device_config_t uac = {.input_cb = usb_mic_input};
+    uac_device_config_t uac = {
+        .input_cb = usb_mic_input,
+        .set_mute_cb = usb_mic_set_mute,
+        .get_mute_cb = usb_mic_get_mute,
+    };
     uac.mic_itf_num = 1; // Interface 1 is the microphone streaming interface in the composite descriptors.
     if (uac_device_init(&uac) != ESP_OK) {
         ESP_LOGE(TAG, "USB microphone initialization failed");
