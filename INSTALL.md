@@ -4,9 +4,9 @@ These steps install a published firmware build on the **Waveshare ESP32-S3-Touch
 
 ## Install with an agent
 
-Paste this into an agent that can run commands on the computer connected to the board. [Read the install skill](docs/skills/install-voxorb/SKILL.md).
+Paste this into an agent that can run commands on the computer connected to the board. [Read the install skill](.agents/skills/install-voxorb/SKILL.md).
 
-> Install the latest VoxOrb release on my Waveshare ESP32-S3-Touch-AMOLED-1.75C. Follow `ajauniskis/voxorb/docs/skills/install-voxorb/SKILL.md`.
+> Install the latest VoxOrb release on my Waveshare ESP32-S3-Touch-AMOLED-1.75C. Follow `ajauniskis/voxorb/.agents/skills/install-voxorb/SKILL.md`.
 
 ## Install manually on Linux
 
