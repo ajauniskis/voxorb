@@ -1,11 +1,12 @@
-set(srcs "main.c" "audio_capture.c" "ui.c" "usb/usb_descriptors.c")
+set(srcs "main.c" "audio_capture.c" "ui.c" "usb/usb_descriptors.c" "usb/usb_update.c")
 if(CONFIG_VOXORB_USB_CDC_LOG)
     list(APPEND srcs "usb/usb_log.c")
 endif()
 
 # TinyUSB calls our tud_descriptor_* callbacks, and the linker would drop those objects from a
 # static archive because nothing references them when it scans main.
-idf_component_register(SRCS ${srcs} PRIV_REQUIRES log esp_timer espressif__tinyusb WHOLE_ARCHIVE)
+idf_component_register(SRCS ${srcs} PRIV_REQUIRES app_update log esp_timer espressif__tinyusb WHOLE_ARCHIVE)
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-u voxorb_ota_compatibility")
 
 # AS_PART: the UAC component no longer adds its own TinyUSB config and descriptors.
 # TinyUSB and the UAC component still need its UAC headers, so point them there.

@@ -54,6 +54,11 @@ extern "C" {
 #define CFG_TUD_CDC_TX_BUFSIZE 512
 #define CFG_TUD_CDC_EP_BUFSIZE 64
 
+#define CFG_TUD_VENDOR 1
+#define CFG_TUD_VENDOR_RX_BUFSIZE 4096
+#define CFG_TUD_VENDOR_TX_BUFSIZE 256
+#define CFG_TUD_VENDOR_EPSIZE 64
+
 #ifdef __cplusplus
 }
 #endif

@@ -8,6 +8,7 @@
 #include "freertos/task.h"
 #include "ui.h"
 #include "usb_device_uac.h"
+#include "usb/usb_update.h"
 
 #if CONFIG_VOXORB_USB_CDC_LOG
 void usb_log_start(void);
@@ -31,6 +32,12 @@ static uint32_t usb_mic_get_mute(void *ctx)
 void tud_mount_cb(void)
 {
     audio_capture_set_muted(false);
+    usb_update_bus_changed();
+}
+
+void tud_umount_cb(void)
+{
+    usb_update_bus_changed();
 }
 
 static esp_err_t usb_mic_input(uint8_t *buf, size_t len, size_t *bytes_read, void *ctx)
@@ -59,35 +66,13 @@ static void capture_task(void *arg)
     }
 }
 
-void app_main(void)
+static bool microphone_start(void)
 {
-#if CONFIG_VOXORB_USB_CDC_LOG
-    usb_log_start(); // Before the first log line. Lines sent before the host opens the port are dropped.
-#endif
-    ESP_LOGI(TAG, "Firmware baseline ready");
-
-    // Start USB first so the microphone enumerates even when the codec is absent.
-    uac_device_config_t uac = {
-        .input_cb = usb_mic_input,
-        .set_mute_cb = usb_mic_set_mute,
-        .get_mute_cb = usb_mic_get_mute,
-    };
-    uac.mic_itf_num = 1; // Interface 1 is the microphone streaming interface in the composite descriptors.
-    if (uac_device_init(&uac) != ESP_OK) {
-        ESP_LOGE(TAG, "USB microphone initialization failed");
-        return;
-    }
-
-    ui_start();
-#if CONFIG_VOXORB_USB_CDC_LOG
-    usb_debug_start();
-#endif
-
     // Probe before asking the BSP to initialize the codec, which assumes board hardware.
     if (bsp_i2c_init() != ESP_OK ||
         i2c_master_probe(bsp_i2c_get_handle(), ES7210_CODEC_DEFAULT_ADDR >> 1, 50) != ESP_OK) {
         ESP_LOGW(TAG, "ES7210 unavailable");
-        return;
+        return false;
     }
 
     // The ES7210 uses two Philips I2S slots when its two onboard inputs are enabled.
@@ -105,7 +90,7 @@ void app_main(void)
     };
     if (bsp_audio_init(&i2s) != ESP_OK) {
         ESP_LOGE(TAG, "I2S initialization failed");
-        return;
+        return false;
     }
 
     esp_codec_dev_handle_t microphone = bsp_audio_codec_microphone_init();
@@ -118,14 +103,50 @@ void app_main(void)
         esp_codec_dev_set_in_gain(microphone, 33.0f) != ESP_CODEC_DEV_OK ||
         esp_codec_dev_open(microphone, &format) != ESP_CODEC_DEV_OK) {
         ESP_LOGE(TAG, "Microphone initialization failed");
-        return;
+        return false;
     }
     if (xTaskCreate(capture_task, "capture", 4096, microphone, 5, NULL) != pdPASS) {
         esp_codec_dev_close(microphone);
         ESP_LOGE(TAG, "Microphone capture task failed to start");
-        return;
+        return false;
     }
     ESP_LOGI(TAG, "ES7210 capture started at 48000 Hz, 16-bit stereo; USB output is mono");
+
+    return true;
+}
+
+void app_main(void)
+{
+#if CONFIG_VOXORB_USB_CDC_LOG
+    usb_log_start(); // Before the first log line. Lines sent before the host opens the port are dropped.
+#endif
+    ESP_LOGI(TAG, "Firmware baseline ready");
+    usb_update_start();
+
+    // Start USB first so the microphone enumerates even when the codec is absent.
+    uac_device_config_t uac = {
+        .input_cb = usb_mic_input,
+        .set_mute_cb = usb_mic_set_mute,
+        .get_mute_cb = usb_mic_get_mute,
+    };
+    uac.mic_itf_num = 1; // Interface 1 is the microphone streaming interface in the composite descriptors.
+    if (uac_device_init(&uac) != ESP_OK) {
+        ESP_LOGE(TAG, "USB microphone initialization failed");
+        return;
+    }
+
+    bool microphone_ready = microphone_start();
+    if (microphone_ready) {
+        usb_update_startup_complete();
+    }
+    ui_start();
+#if CONFIG_VOXORB_USB_CDC_LOG
+    usb_debug_start();
+#endif
+
+    if (!microphone_ready) {
+        return;
+    }
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(10000));

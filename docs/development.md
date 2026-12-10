@@ -23,14 +23,51 @@ idf.py --version
 idf.py build
 ```
 
-The build produces `build/voxorb.bin` and `build/voxorb.elf`. The app entry point starts the USB microphone and, when the codec is present, ES7210 capture. From a new shell, set the Python `PATH` as above and source `export.sh` again before building.
+The build produces the unsigned release app `build/voxorb.bin` and
+`build/voxorb.elf`. For distributable firmware, follow
+[Signed release artifacts](signed-release.md). The app entry point starts the USB microphone and, when the codec is present, ES7210 capture. From a new shell, set the Python `PATH` as above and source `export.sh` again before building.
 
 ## Build configs
 
-Every build uses the composite USB descriptors, with the microphone on interfaces 0–1. That keeps the USB layout fixed when HID is added later. Only the dev build adds the CDC log port.
+Every build uses composite USB descriptors with the microphone on interfaces
+0–1 and a separate vendor-specific firmware updater. The USB serial is the
+board's eFuse MAC. The development build also adds the CDC log port.
 
-- **Dev (`build-dev`):** the configuration used during development. It adds a CDC serial log port on interfaces 2–3. Build it with `idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults" build`. See [dev build with logs](#dev-build-with-logs).
-- **Release 0.1 (`build`):** plain `idf.py build`. It has no CDC port, and logs go only to UART0.
+- **Dev (`build-dev`):** the configuration used during development. It adds a CDC serial log port on interfaces 2–3 and puts the updater on interface 4. It accepts unsigned development apps. Build it with `idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults" build`. See [dev build with logs](#dev-build-with-logs).
+- **Release (`build`):** plain `idf.py build`. The updater is on interface 2 and logs go to UART0. The installed signed app accepts updates signed with its provisioned key.
+
+## OTA development and recovery
+
+Both variants use two 5 MiB OTA slots within the configured 16 MB flash. The
+BOOT install image starts the device from `ota_0` and clears any prior OTA boot
+selection. If an existing checkout predates this layout, move its generated
+`sdkconfig` and `sdkconfig.dev` aside before building so ESP-IDF reads the new
+partition and rollback defaults.
+
+To move a release unit to development firmware, use the
+[BOOT button and ROM-mode checks](../.agents/skills/flash-recovery/SKILL.md), then
+run the following from the pinned ESP-IDF environment over the identified ROM
+port. This writes the dev bootloader, partition table, initial OTA metadata,
+and app together.
+
+```bash
+idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev \
+  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults" -p "$PORT" flash
+```
+
+After migrating, take `build-dev/voxorb.bin` through the same
+[Linux USB uploader](../INSTALL.md#update-over-usb-on-linux) used for releases.
+The board checks the completed app before activation and confirms a pending app
+when USB and the microphone initialize within 15 seconds. Confirmation requires
+no recording session or microphone input. If startup cannot finish, the board
+restarts so the bootloader can return to the previous slot.
+
+For direct recovery to the signed release, flash the merged BOOT binary at
+`0x0` as described in [Install VoxOrb](../INSTALL.md#install-manually-on-linux).
+With a known matching two-slot layout, a standalone app can also be flashed
+from ROM mode at `0x10000` (`ota_0`) or `0x510000` (`ota_1`). The existing
+OTA metadata still determines which slot boots. Use the merged image when you
+need to reset that selection or provision the layout.
 
 ## Board notes
 
@@ -142,12 +179,15 @@ Use the [VoxOrb flash and recovery skill](../.agents/skills/flash-recovery/SKILL
 
 Build host: Omarchy 4.6.0 (x86-64) with Python 3.13.18, CMake 4.5.1, Ninja 1.13.2, and the ESP-IDF-installed Xtensa GCC 14.2.0.
 
-ESP-IDF v5.5.6, Waveshare BSP 3.0.1, and `usb_device_uac` 1.3.2 pass `idf.py build`. The build emits upstream CMake policy warnings and three TinyUSB warnings about unused buffers in its audio driver. QEMU boots to `Firmware baseline ready` on UART0, then logs `USB microphone initialization failed` because QEMU has no USB PHY.
+ESP-IDF v5.5.6, Waveshare BSP 3.0.1, and `usb_device_uac` 1.3.2 pass `idf.py build`. The build emits upstream CMake policy warnings and three TinyUSB warnings about unused buffers in its audio driver. For OTA layouts, use the [QEMU smoke test](../.agents/skills/qemu/SKILL.md) with
+preseeded OTA metadata in the emulator image and 8 MiB emulated PSRAM. Look
+for `Firmware baseline ready` on UART0. The expected USB PHY failure follows
+because QEMU has no USB PHY.
 
 ### Physical checks pending
 
 The [hardware baseline](hardware-baseline.md#physical-checks) tracks display, touch, and power validation. Establish flash recovery before changing the native USB interface.
 
-On the rev1.1 board, the USB microphone enumerates as `303a:564f` (`VoxOrb`), ALSA lists it, and a 5-second `arecord` returns 240,000 mono frames of silence without error. Verified on hardware: H1 (enumeration and a silent recording), H4 (BOOT-button reflash over installed firmware), and H5 (a deliberately broken image dropped off USB, and BOOT recovery with a fresh flash enumerated after a power cycle).
+Before the OTA layout, the rev1.1 board's USB microphone enumerated as `303a:564f` (`VoxOrb`), ALSA listed it, and a 5-second `arecord` returned 240,000 mono frames of silence without error. Verified on hardware: H1 (enumeration and a silent recording), H4 (BOOT-button reflash over installed firmware), and H5 (a deliberately broken image dropped off USB, and BOOT recovery with a fresh flash enumerated after a power cycle).
 
-QEMU smoke passes on both builds. The release build (composite, no CDC port) is flashed. It enumerates as `303a:564f` after a power cycle, and a 5-second `arecord` returns 240,000 frames. Enumeration across repeated power cycles is still to confirm. Also pending: raw stereo capture for physical channel mapping, and hardware validation of intelligibility, audio quality, and buffer counters during a 15-second recording ([issue #30](https://github.com/ajauniskis/voxorb/issues/30) H2–H3).
+The previous single-slot release build (composite, no CDC port) enumerated as `303a:564f` after a power cycle, and a 5-second `arecord` returned 240,000 frames. Enumeration across repeated power cycles is still to confirm. Also pending: raw stereo capture for physical channel mapping, and hardware validation of intelligibility, audio quality, and buffer counters during a 15-second recording ([issue #30](https://github.com/ajauniskis/voxorb/issues/30) H2–H3).

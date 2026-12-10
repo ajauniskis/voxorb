@@ -8,11 +8,54 @@ Paste this into an agent that can run commands on the computer connected to the 
 
 > Install the latest VoxOrb release on my Waveshare ESP32-S3-Touch-AMOLED-1.75C. Follow `ajauniskis/voxorb/.agents/skills/install-voxorb/SKILL.md`.
 
+## Update over USB on Linux
+
+Once VoxOrb has the two-slot layout, routine updates use the same cable as the
+microphone. For an older installation, a blank board, or recovery, use the
+[BOOT installation](#install-manually-on-linux).
+
+Open the [VoxOrb release](https://github.com/ajauniskis/voxorb/releases/latest)
+and download its `voxorb-<version>-app.bin` asset. Use the uploader and udev rule
+from that release's source checkout. Install the system libusb 1.0 library
+(`libusb` on Arch, `libusb-1.0-0` on Debian or Ubuntu), and install PyUSB for the
+uploader. From the checkout, run:
+
+```bash
+python3 -m venv "$HOME/.local/share/voxorb/updater"
+PYTHON="$HOME/.local/share/voxorb/updater/bin/python"
+"$PYTHON" -m pip install pyusb
+sudo install -m 0644 packaging/70-voxorb.rules /etc/udev/rules.d/70-voxorb.rules
+sudo udevadm control --reload-rules
+```
+
+Reconnect VoxOrb so udev gives your active local Linux session access. The
+uploader itself runs as your ordinary user and claims only the update interface.
+Set `APP` to the standalone binary you downloaded.
+
+```bash
+APP="$HOME/Downloads/voxorb-REPLACE-WITH-VERSION-app.bin"
+"$PYTHON" tools/voxorb_update.py list
+"$PYTHON" tools/voxorb_update.py upload "$APP"
+```
+
+If several boards are connected, add `--serial SERIAL` using the value from
+`list`. For an intentional downgrade to an older compatible signed release, add
+`--allow-downgrade`. Starting the upload authorizes the update. Recording can
+continue during transfer with gaps, and VoxOrb disconnects at reboot.
+
+The uploader prints **Image accepted** after verification, then requests
+activation. **Boot confirmed** means the same board returned and confirmed the
+expected app. The command exits with status 0 on confirmed success, 3 on
+observed rollback, and 4 when the boot result could not be confirmed. Upload
+errors exit with status 1. If a transfer is interrupted before activation,
+wait five seconds and retry the full upload. If the board stays unavailable,
+use BOOT recovery.
+
 ## Install manually on Linux
 
 ### 1. Download the firmware
 
-Open the [latest VoxOrb release](https://github.com/ajauniskis/voxorb/releases/latest). Download the firmware asset identified in the release notes for your exact board and follow the notes for its format, flash command, and any checksum verification. GitHub’s **Source code** downloads contain the project files. If the release or its board-specific firmware and flash instructions are missing, wait for a complete release before continuing.
+Open the [latest VoxOrb release](https://github.com/ajauniskis/voxorb/releases/latest). For an OTA-capable release, download `voxorb-<version>-boot.bin`. It includes the layout, initial app, and fresh boot selection metadata. Use it for first installation, migration from the old layout, and recovery after an update. For older releases, use the board-specific firmware asset and flash command identified in the release notes. GitHub’s **Source code** downloads contain the project files. If the release or its board-specific firmware and flash instructions are missing, wait for a complete release before continuing.
 
 ### 2. Check your tools
 
@@ -58,10 +101,10 @@ sudo setfacl -m "u:$(id -un):rw" "$PORT"
 
 ### 4. Flash the release
 
-Use the flash command for the downloaded asset from step 1 with the port you just checked. For example, **only if the release notes specify a merged image at `0x0`**, replace the example path with the downloaded file’s path and run:
+Use the flash command for the downloaded asset from step 1 with the port you just checked. A `voxorb-<version>-boot.bin` asset is a merged image for address `0x0`. Set `FIRMWARE` to the downloaded file and run:
 
 ```bash
-FIRMWARE="$HOME/Downloads/REPLACE-WITH-RELEASE-FILENAME.bin"
+FIRMWARE="$HOME/Downloads/voxorb-REPLACE-WITH-VERSION-boot.bin"
 test -f "$FIRMWARE" &&
   "$PYTHON" -m esptool --chip esp32s3 --port "$PORT" write-flash 0x0 "$FIRMWARE"
 ```
