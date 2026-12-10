@@ -12,6 +12,8 @@ idf_component_register(SRCS ${srcs} PRIV_REQUIRES log esp_timer espressif__tinyu
 idf_component_get_property(tusb_lib espressif__tinyusb COMPONENT_LIB)
 idf_component_get_property(uac_dir espressif__usb_device_uac COMPONENT_DIR)
 idf_component_get_property(uac_lib espressif__usb_device_uac COMPONENT_LIB)
+set(UAC_COMPONENT_DIR "${uac_dir}")
+include("${CMAKE_CURRENT_SOURCE_DIR}/usb/patch_uac.cmake")
 target_include_directories(${tusb_lib} PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/usb" "${uac_dir}/tusb_uac")
 target_include_directories(${uac_lib} PRIVATE "${uac_dir}/tusb_uac")

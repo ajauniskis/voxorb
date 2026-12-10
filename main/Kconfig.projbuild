@@ -1,10 +1,11 @@
 menu "VoxOrb"
 
     config VOXORB_USB_CDC_LOG
-        bool "USB CDC log port"
+        bool "USB CDC log and screen debug port"
         default n
+        select LV_USE_SNAPSHOT
         help
             Dev builds only. Adds a CDC serial port and copies log lines to it, in addition to UART0.
-            Every build uses the composite USB descriptors. The shipped build leaves the CDC port out.
+            Also accepts screen capture and virtual tap commands. The shipped build leaves the CDC port out.
 
 endmenu
