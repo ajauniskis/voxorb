@@ -17,7 +17,8 @@ STATUS, BEGIN, WRITE, FINISH, ACTIVATE = range(1, 6)
 OTA_PENDING_VERIFY, OTA_VALID, OTA_INVALID, OTA_ABORTED = 1, 2, 3, 4
 HEADER = struct.Struct("<BBH")
 STATUS_REPLY = struct.Struct("<5B3xII32s32s32s")
-CHUNK_SIZE = 4096
+# shortcut: 1 KiB chunks avoid checksum failures seen on hardware with 4 KiB writes.
+CHUNK_SIZE = 1024
 RECONNECT_SECONDS = 40
 ERRORS = {
     1: "Unexpected updater request. Wait a few seconds and retry from byte zero.",
