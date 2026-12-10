@@ -2,9 +2,13 @@
 
 #include <stdatomic.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #include "bsp/esp-bsp.h"
 #include "audio_capture.h"
+#if CONFIG_VOXORB_USB_CDC_LOG
+#include "esp_heap_caps.h"
+#endif
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -29,24 +33,95 @@ void ui_note_mic_pull(void)
     atomic_store_explicit(&s_last_pull_us, esp_timer_get_time(), memory_order_relaxed);
 }
 
+static void update_mic_color(void)
+{
+    const bool streaming =
+        esp_timer_get_time() - atomic_load_explicit(&s_last_pull_us, memory_order_relaxed) < STREAM_TIMEOUT_US;
+    const bool muted = audio_capture_is_muted();
+    const lv_color_t color = lv_color_hex(muted ? COLOR_MUTED : streaming ? COLOR_STREAMING : COLOR_IDLE);
+
+    lv_obj_set_style_bg_color(s_mic[0], color, 0);
+    lv_obj_set_style_arc_color(s_mic[1], color, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_mic[2], color, 0);
+    lv_obj_set_style_bg_color(s_mic[3], color, 0);
+}
+
 static void ui_task(void *arg)
 {
     (void)arg;
     for (;;) {
-        const bool streaming =
-            esp_timer_get_time() - atomic_load_explicit(&s_last_pull_us, memory_order_relaxed) < STREAM_TIMEOUT_US;
-        const bool muted = audio_capture_is_muted();
-        const lv_color_t color = lv_color_hex(muted ? COLOR_MUTED : streaming ? COLOR_STREAMING : COLOR_IDLE);
         if (bsp_display_lock(100) == ESP_OK) {
-            lv_obj_set_style_bg_color(s_mic[0], color, 0);
-            lv_obj_set_style_arc_color(s_mic[1], color, LV_PART_MAIN);
-            lv_obj_set_style_bg_color(s_mic[2], color, 0);
-            lv_obj_set_style_bg_color(s_mic[3], color, 0);
+            update_mic_color();
             bsp_display_unlock();
         }
         vTaskDelay(pdMS_TO_TICKS(200));
     }
 }
+
+#if CONFIG_VOXORB_USB_CDC_LOG
+static lv_indev_t *s_debug_pointer;
+static lv_point_t s_debug_point;
+static lv_indev_state_t s_debug_state;
+
+static void read_debug_pointer(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void)indev;
+    data->point = s_debug_point;
+    data->state = s_debug_state;
+}
+
+bool ui_debug_tap(int x, int y)
+{
+    if (x < 0 || x >= BSP_LCD_H_RES || y < 0 || y >= BSP_LCD_V_RES ||
+        bsp_display_lock(100) != ESP_OK) {
+        return false;
+    }
+
+    if (!s_debug_pointer) {
+        bsp_display_unlock();
+        return false;
+    }
+    s_debug_point = (lv_point_t){x, y};
+    s_debug_state = LV_INDEV_STATE_PRESSED;
+    lv_indev_read(s_debug_pointer);
+    s_debug_state = LV_INDEV_STATE_RELEASED;
+    lv_indev_read(s_debug_pointer);
+    update_mic_color();
+    bsp_display_unlock();
+    return true;
+}
+
+bool ui_debug_snapshot(lv_draw_buf_t *image)
+{
+    const lv_color_format_t format = LV_COLOR_FORMAT_RGB565;
+    const uint32_t stride = lv_draw_buf_width_to_stride(BSP_LCD_H_RES, format);
+    if (!stride) {
+        return false;
+    }
+    const uint32_t size = stride * BSP_LCD_V_RES;
+    // The full-screen buffer exceeds LVGL's internal heap.
+    uint8_t *pixels = heap_caps_calloc(1, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!pixels) {
+        return false;
+    }
+
+    bool ok = false;
+    if (bsp_display_lock(100) == ESP_OK) {
+        lv_obj_t *screen = s_mic[0] ? lv_screen_active() : NULL;
+        if (screen &&
+            lv_draw_buf_init(image, BSP_LCD_H_RES, BSP_LCD_V_RES, format, stride, pixels, size) == LV_RESULT_OK) {
+            update_mic_color();
+            ok = lv_snapshot_take_to_draw_buf(screen, format, image) == LV_RESULT_OK &&
+                 image->header.w == BSP_LCD_H_RES && image->header.h == BSP_LCD_V_RES;
+        }
+        bsp_display_unlock();
+    }
+    if (!ok) {
+        free(pixels);
+    }
+    return ok;
+}
+#endif
 
 static void mute_button_event(lv_event_t *event)
 {
@@ -70,7 +145,8 @@ static lv_obj_t *mic_rect(lv_obj_t *parent, lv_coord_t w, lv_coord_t h, lv_coord
 
 void ui_start(void)
 {
-    if (!bsp_display_start()) {
+    lv_display_t *display = bsp_display_start();
+    if (!display) {
         ESP_LOGE(TAG, "Display initialization failed");
         return;
     }
@@ -105,6 +181,15 @@ void ui_start(void)
     lv_obj_set_style_border_width(s_mic[1], 0, 0);
     lv_obj_set_style_arc_width(s_mic[1], 8, LV_PART_MAIN);
     lv_obj_set_style_arc_color(s_mic[1], lv_color_hex(COLOR_IDLE), LV_PART_MAIN);
+#if CONFIG_VOXORB_USB_CDC_LOG
+    s_debug_pointer = lv_indev_create();
+    if (s_debug_pointer) {
+        lv_indev_set_type(s_debug_pointer, LV_INDEV_TYPE_POINTER);
+        lv_indev_set_display(s_debug_pointer, display);
+        lv_indev_set_read_cb(s_debug_pointer, read_debug_pointer);
+        lv_indev_set_mode(s_debug_pointer, LV_INDEV_MODE_EVENT);
+    }
+#endif
     bsp_display_unlock();
 
     if (xTaskCreate(ui_task, "ui", 4096, NULL, 3, NULL) != pdPASS) {
