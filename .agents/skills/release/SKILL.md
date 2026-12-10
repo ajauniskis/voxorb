@@ -22,6 +22,12 @@ Run this workflow only when the maintainer explicitly invokes `$release`.
    - **Minor** for compatible features, such as a new supported recording mode.
    - **Patch** for compatible fixes and small corrections. Explain when the reviewed changes give little reason to ship a release.
 
+## Build the release artifacts
+
+Use the [signed release build and packaging commands](../../../docs/signed-release.md) at the pinned commit. Use the same maintainer-held signing key as the previous OTA-capable release. Keep the key outside the checkout. If the key is unavailable, stop before proposing publication.
+
+Set `boot_image` and `app_image` to the generated `voxorb-<version>-boot.bin` and `voxorb-<version>-app.bin` paths. Record both SHA-256 checksums. Confirm that the merged image contains that exact signed app and resets OTA selection. Keep the two tested files for publication after approval.
+
 ## Draft and confirm
 
 Generate the changelog draft with [the VoxOrb git-cliff config](../../../.github/cliff.toml). From the repo root, set `sha` to the reviewed commit and `previous_tag` to the stable baseline, or leave `previous_tag` unset for the first release. Write the output to a temporary file.
@@ -40,6 +46,8 @@ Use `MAJOR.MINOR.PATCH — <main change>` as the title. Start the body with an o
 
 Follow the opener with applicable sections in this order: **Breaking Changes**, **Features**, **Improvements**, and **Fixes**. Explain upgrade steps under breaking changes. Write one bullet per user-visible outcome and link the relevant PR in the bullet. Put noteworthy internal work in a collapsed **Other Changes** section. Omit empty sections. Include a short **Compatibility and Validation** section when board support, USB host behavior, or test limits matter. Cite checks for the candidate and distinguish QEMU startup from physical USB audio testing. End with a GitHub `previous...new` compare link when there is a previous release.
 
+Add an **Install and update** section with both exact asset names and SHA-256 checksums. Link to `INSTALL.md` at the pinned commit. Identify the merged BOOT image for initial installation, migration, and recovery, and the standalone signed app for routine USB updates.
+
 Use the bare version as the Git tag (for example, `0.1.0`). Post the complete proposed release title and notes in the chat, along with the exact tag, bump rationale, and target SHA. Ask whether to publish this version with these notes or make changes. Wait for explicit approval to publish. If the maintainer requests changes to the notes or version, apply them and post the complete revised preview for approval.
 
 ## Publish and verify
@@ -48,8 +56,8 @@ Use the bare version as the Git tag (for example, `0.1.0`). Post the complete pr
 2. Save the approved body to a temporary Markdown file and publish the exact commit via GitHub CLI:
 
    ```bash
-   gh release create "$tag" --repo ajauniskis/voxorb --target "$sha" \
+   gh release create "$tag" "$boot_image" "$app_image" --repo ajauniskis/voxorb --target "$sha" \
      --title "$title" --notes-file "$notes_file"
    ```
 
-3. Use `gh release view` and the remote tag to verify the published title, body, and commit. Return the release URL. If creation returns an uncertain result, check the remote release and tag before retrying. Leave existing releases and tags in place if verification fails and report what needs resolution.
+3. Use `gh release view` and the remote tag to verify the published title, body, commit, asset names, and SHA-256 digests against the approved preview. Return the release URL. If creation returns an uncertain result, check the remote release and tag before retrying. Leave existing releases and tags in place if verification fails and report what needs resolution.
