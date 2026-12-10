@@ -12,7 +12,7 @@ description: Collect and publish proof when opening or updating any VoxOrb pull 
 
 ## Screenshot proof
 
-1. Flash the tested dev build and capture PNGs of every changed screen or visible state over USB CDC. Reproduce the relevant interaction and capture matching before and after views when replacing an existing visual. [Flash and recovery](../flash-recovery/SKILL.md) · [Capture and tap commands](../../../docs/development.md#dev-screen-capture-and-taps)
+1. Flash the tested dev build and run the [board screenshot check](../../../docs/development.md#dev-screen-capture-and-taps) before publishing visual evidence. For an interaction, capture before and after the tap and confirm the USB bus and device address match. Capture each changed screen or state. [Flash and recovery](../flash-recovery/SKILL.md)
 2. Open each PNG and confirm it shows the claimed result. Embed the screenshots under `## Evidence` with state labels and reviewer-accessible URLs.
 3. For claims about the AMOLED panel or physical touch, also collect evidence from the board itself. The USB PNG captures LVGL output.
 

@@ -101,17 +101,31 @@ The composite descriptors live in `main/usb/`. The identity is written there too
 
 ### Dev screen capture and taps
 
-Close any serial monitor on the dev CDC port before running the tool. Use the ESP-IDF
-Python environment for pyserial. Replace the port below with your VoxOrb entry from
-`/dev/serial/by-id/` when available. On a freshly booted board, this sequence saves
-the unmuted screen, taps the microphone icon, and saves the muted screen.
+Close any serial monitor on the dev CDC port and activate the ESP-IDF Python
+environment for pyserial. Run this check from the repo root with the tested dev
+build on the board. Set `port` to the VoxOrb CDC device, preferably its symlink
+under `/dev/serial/by-id/`. The example taps the microphone icon once.
 
 ```bash
-port=/dev/ttyACM0
-python tools/voxorb_screen.py --port "$port" screen /tmp/voxorb-unmuted.png
-python tools/voxorb_screen.py --port "$port" tap 233 233
-python tools/voxorb_screen.py --port "$port" screen /tmp/voxorb-muted.png
+(
+  set -e
+  port=/dev/ttyACM0
+  proof_dir="$(mktemp -d)"
+  usb_before="$(lsusb -d 303a:564f)"
+  python tools/voxorb_screen.py --port "$port" screen "$proof_dir/before.png"
+  python tools/voxorb_screen.py --port "$port" tap 233 233
+  python tools/voxorb_screen.py --port "$port" screen "$proof_dir/after.png"
+  if [[ "$(lsusb -d 303a:564f)" != "$usb_before" ]]; then
+    echo "VoxOrb disconnected or re-enumerated during the check" >&2
+    exit 1
+  fi
+  printf '%s\nScreenshots in %s\n' "$usb_before" "$proof_dir"
+)
 ```
+
+Open both PNGs and confirm the expected state change. For other interactions,
+use the coordinates of the control under test. The check passes when both
+screenshots show the expected states and the USB bus and device address match.
 
 Tap coordinates are LVGL pixels from the top left. The tool saves a 466 × 466 PNG
 from the active LVGL screen. CDC log output pauses during each framed reply.
