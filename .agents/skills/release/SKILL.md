@@ -24,7 +24,7 @@ Run this workflow only when the maintainer explicitly invokes `$release`.
 
 ## Build the release artifacts
 
-Use the [signed release build and packaging commands](../../../docs/development.md#signed-release-artifacts) at the pinned commit. Use the same maintainer-held signing key as the previous OTA-capable release. Keep the key outside the checkout. If the key is unavailable, stop before proposing publication.
+Use the [signed release build and packaging commands](../../../docs/signed-release.md) at the pinned commit. Use the same maintainer-held signing key as the previous OTA-capable release. Keep the key outside the checkout. If the key is unavailable, stop before proposing publication.
 
 Set `boot_image` and `app_image` to the generated `voxorb-<version>-boot.bin` and `voxorb-<version>-app.bin` paths. Record both SHA-256 checksums. Confirm that the merged image contains that exact signed app and resets OTA selection. Keep the two tested files for publication after approval.
 
