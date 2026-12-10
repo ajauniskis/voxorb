@@ -12,8 +12,9 @@ import time
 
 
 VID, PID = 0x303A, 0x564F
+UPDATE_OUT, UPDATE_IN = 0x04, 0x84
 STATUS, BEGIN, WRITE, FINISH, ACTIVATE = range(1, 6)
-OTA_VALID, OTA_INVALID, OTA_ABORTED = 2, 3, 4
+OTA_PENDING_VERIFY, OTA_VALID, OTA_INVALID, OTA_ABORTED = 1, 2, 3, 4
 HEADER = struct.Struct("<BBH")
 STATUS_REPLY = struct.Struct("<5B3xII32s32s32s")
 CHUNK_SIZE = 4096
@@ -89,7 +90,7 @@ class UpdateLink:
             raise UpdateError("This VoxOrb has no USB updater. Install the merged BOOT image first.")
         endpoints = {endpoint.bEndpointAddress for endpoint in interface
                      if endpoint.bmAttributes & 3 == 2}
-        if endpoints != {0x04, 0x84}:
+        if endpoints != {UPDATE_OUT, UPDATE_IN}:
             raise UpdateError("Unexpected update endpoints. Use the uploader supplied with the firmware.")
         self.usb.util.claim_interface(self.board, interface.bInterfaceNumber)
         return self
@@ -101,15 +102,15 @@ class UpdateLink:
         # A previous uploader may have stopped before reading its last reply.
         for _ in range(4):
             try:
-                self.board.read(0x84, 128, timeout=150)
+                self.board.read(UPDATE_IN, 128, timeout=150)
             except self.usb.core.USBTimeoutError:
                 return
 
     def request(self, command, payload=b"", timeout=8000):
         frame = HEADER.pack(command, 0, len(payload)) + payload
-        if self.board.write(0x04, frame, timeout=timeout) != len(frame):
+        if self.board.write(UPDATE_OUT, frame, timeout=timeout) != len(frame):
             raise UpdateError("Incomplete USB write. Wait a few seconds and retry from byte zero.")
-        reply = bytes(self.board.read(0x84, 128, timeout=timeout))
+        reply = bytes(self.board.read(UPDATE_IN, 128, timeout=timeout))
         if len(reply) < HEADER.size:
             raise UpdateError("Incomplete USB response. Retry the upload.")
         echoed, result, size = HEADER.unpack_from(reply)
@@ -148,7 +149,7 @@ def version_tuple(version):
     raise UpdateError(f"Unrecognized release version {version!r}. Use a packaged VoxOrb release.")
 
 
-def confirm_boot(usb, serial, before, expected_sha, version):
+def confirm_boot(usb, serial, before, expected_sha, version, activation_acknowledged):
     deadline = time.monotonic() + RECONNECT_SECONDS
     while time.monotonic() < deadline:
         for board in find_boards(usb):
@@ -166,8 +167,11 @@ def confirm_boot(usb, serial, before, expected_sha, version):
                     and current.sha == expected_sha):
                 print(f"Boot confirmed. VoxOrb {serial} is running {version}.", flush=True)
                 return 0
-            if (current.slot == before.slot and current.sha == before.sha
-                    and current.other_sha == expected_sha and current.other_state in (OTA_INVALID, OTA_ABORTED)):
+            # The bootloader can mark the candidate pending before it fails to load it.
+            # Without an ACK, unchanged OTA metadata could predate this upload.
+            if (current.slot == before.slot and current.sha == before.sha and current.other_sha == expected_sha
+                    and current.other_state in (OTA_PENDING_VERIFY, OTA_INVALID, OTA_ABORTED)
+                    and (activation_acknowledged or current.other_state != before.other_state)):
                 print(f"VoxOrb {serial} rolled back to {current.version}.", file=sys.stderr, flush=True)
                 return 3
         time.sleep(0.5)
@@ -203,12 +207,14 @@ def upload_app(usb, args, image, version, expected_sha):
                 next_progress = percent + 10
         update.request(FINISH)
         print("Image accepted by VoxOrb. Activating and waiting for reboot.", flush=True)
+        activation_acknowledged = False
         try:
             update.request(ACTIVATE)
+            activation_acknowledged = True
         except usb.core.USBError:
             # The USB session can end before the activation reply reaches the host.
             pass
-    return confirm_boot(usb, serial, current, expected_sha, version)
+    return confirm_boot(usb, serial, current, expected_sha, version, activation_acknowledged)
 
 
 def run_usb(args, app):

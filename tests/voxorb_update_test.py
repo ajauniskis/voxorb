@@ -86,9 +86,10 @@ class VoxOrbUpdateTest(unittest.TestCase):
         class Board:
             serial_number = "A123"
 
-            def __init__(self, status, activated):
+            def __init__(self, status, activated, lose_ack=False):
                 self.status = status
                 self.activated = activated
+                self.lose_ack = lose_ack
                 self.response = None
 
             def get_active_configuration(self):
@@ -115,6 +116,8 @@ class VoxOrbUpdateTest(unittest.TestCase):
                 self.response = struct.pack("<BBH", command, 0, len(payload)) + payload
                 if command == 5:
                     self.activated()
+                    if self.lose_ack:
+                        self.response = None
                 return len(frame)
 
         def status(slot, other_state, boot_id, app_version, app_sha, other_sha):
@@ -122,18 +125,22 @@ class VoxOrbUpdateTest(unittest.TestCase):
                                0x500000, boot_id, app_version, app_sha * 32, other_sha * 32)
 
         before = status(0, 0xFF, 1, b"0.9.0", b"o", b"-")
+        before_with_aborted_slot = status(0, 4, 1, b"0.9.0", b"o", b"s")
         confirmed = status(1, 2, 2, b"1.0.0", b"n", b"o")
         rollback = status(0, 4, 2, b"0.9.0", b"o", b"n")
+        pending_rollback = status(0, 1, 2, b"0.9.0", b"o", b"n")
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "app.bin"
             path.write_bytes(voxorb_app())
             args = [str(CLI), "upload", str(path), "--serial", "A123"]
-            for after, exit_code, message in (
-                    (confirmed, 0, "Boot confirmed"),
-                    (rollback, 3, "rolled back"),
-                    (None, 4, "could not be confirmed")):
-                with self.subTest(exit_code=exit_code):
+            for name, initial, after, lose_ack, exit_code, message in (
+                    ("confirmed", before, confirmed, False, 0, "Boot confirmed"),
+                    ("aborted", before, rollback, False, 3, "rolled back"),
+                    ("pending", before, pending_rollback, True, 3, "rolled back"),
+                    ("stale", before_with_aborted_slot, rollback, True, 4, "could not be confirmed"),
+                    ("missing", before, None, False, 4, "could not be confirmed")):
+                with self.subTest(name=name):
                     output = io.StringIO()
                     claimed = []
                     boards = []
@@ -142,7 +149,7 @@ class VoxOrbUpdateTest(unittest.TestCase):
                         self.assertIn("Image accepted", output.getvalue())
                         boards[:] = [Board(after, self.fail)] if after is not None else []
 
-                    boards.append(Board(before, activate))
+                    boards.append(Board(initial, activate, lose_ack))
                     core = SimpleNamespace(find=lambda **kwargs: boards, NoBackendError=ImportError,
                                            USBError=OSError, USBTimeoutError=USBTimeout)
                     util = SimpleNamespace(claim_interface=lambda board, number: claimed.append(number),

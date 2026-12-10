@@ -87,6 +87,16 @@ static uint8_t ota_state(const esp_partition_t *partition)
     return esp_ota_get_state_partition(partition, &state) == ESP_OK ? (uint8_t)state : UINT8_MAX;
 }
 
+static void restart_after_usb_disconnect(void)
+{
+    // ESP32-S3 software restart leaves USB-OTG active. Give the host time to see the detach.
+    if (tud_inited()) {
+        tud_disconnect();
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    esp_restart();
+}
+
 static void check_pending_boot(void *arg)
 {
     (void)arg;
@@ -98,7 +108,7 @@ static void check_pending_boot(void *arg)
     }
     // A restart makes the bootloader abandon a still-pending image, even if marking it invalid failed.
     ESP_LOGE(TAG, "OTA startup did not complete. Restarting to roll back.");
-    esp_restart();
+    restart_after_usb_disconnect();
 }
 
 void usb_update_startup_complete(void)
@@ -282,7 +292,7 @@ static uint8_t update_command(upload_t *upload, header_t request)
                 }
                 send_reply(CMD_ACTIVATE, RESULT_OK, NULL, 0);
                 vTaskDelay(pdMS_TO_TICKS(250));
-                esp_restart();
+                restart_after_usb_disconnect();
             }
             return RESULT_BAD_REQUEST;
         default:
@@ -356,14 +366,14 @@ void usb_update_start(void)
     if (ota_state(esp_ota_get_running_partition()) == ESP_OTA_IMG_PENDING_VERIFY &&
         xTaskCreate(check_pending_boot, "ota_boot", 4096, NULL, 6, &boot_check_task) != pdPASS) {
         ESP_LOGE(TAG, "Cannot start OTA startup check");
-        esp_restart();
+        restart_after_usb_disconnect();
     }
 
     // Flash work runs outside TinyUSB and ahead of the capture task. Audio serves silence on underrun.
     if (xTaskCreate(update_task, "usb_update", 8192, NULL, 6, NULL) != pdPASS) {
         ESP_LOGE(TAG, "Cannot start USB updater");
         if (boot_check_task) {
-            esp_restart();
+            restart_after_usb_disconnect();
         }
     }
 }

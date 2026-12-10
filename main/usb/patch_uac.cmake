@@ -1,10 +1,10 @@
-# Pinned UAC exposes host mute writes only; GET_CUR must read the touchscreen's shared state.
 # shortcut: matches UAC 1.3.2 source snippets; update when the pinned component changes.
 set(header "${UAC_COMPONENT_DIR}/include/usb_device_uac.h")
 set(source "${UAC_COMPONENT_DIR}/usb_device_uac.c")
 file(READ "${header}" header_text)
 file(READ "${source}" source_text)
 
+# Pinned UAC exposes host mute writes only; GET_CUR must read the touchscreen's shared state.
 set(old "typedef void (*uac_set_mute_cb_t)(uint32_t mute, void *cb_ctx);")
 set(new "${old}\ntypedef uint32_t (*uac_get_mute_cb_t)(void *cb_ctx);")
 if(NOT header_text MATCHES "uac_get_mute_cb_t")
@@ -32,5 +32,19 @@ if(NOT source_text MATCHES "user_cfg.get_mute_cb = config->get_mute_cb")
 endif()
 if(NOT source_text MATCHES "user_cfg.get_mute_cb")
     message(FATAL_ERROR "Unsupported usb_device_uac mute implementation")
+endif()
+
+# OTA startup confirmation requires USB PHY initialization to succeed.
+set(phy_signature "static esp_err_t usb_phy_init(void)")
+set(phy_return "    return usb_new_phy(&phy_conf, &s_uac_device->phy_hdl);")
+set(phy_check "        ESP_RETURN_ON_ERROR(usb_phy_init(), TAG, \"Failed to initialize USB PHY\");")
+string(REPLACE "static void usb_phy_init(void)" "${phy_signature}" source_text "${source_text}")
+string(REPLACE "    usb_new_phy(&phy_conf, &s_uac_device->phy_hdl);" "${phy_return}" source_text "${source_text}")
+string(REPLACE "        usb_phy_init();" "${phy_check}" source_text "${source_text}")
+string(FIND "${source_text}" "${phy_signature}" phy_signature_pos)
+string(FIND "${source_text}" "${phy_return}" phy_return_pos)
+string(FIND "${source_text}" "${phy_check}" phy_check_pos)
+if(phy_signature_pos LESS 0 OR phy_return_pos LESS 0 OR phy_check_pos LESS 0)
+    message(FATAL_ERROR "Unsupported usb_device_uac USB PHY initialization")
 endif()
 file(WRITE "${source}" "${source_text}")

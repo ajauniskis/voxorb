@@ -80,8 +80,8 @@ If the serial port exists but esptool reports `Permission denied`, check `id -nG
 
 Do not erase the full flash unless the task specifically requires it.
 
-BOOT recovery is verified on the rev1.1 board. A deliberately broken image dropped off USB, the BOOT procedure reached ROM mode, and a fresh flash enumerated as `303a:564f` after a power cycle.
+On the rev1.1 board with the previous single-slot layout, a deliberately broken image dropped off USB, the BOOT procedure reached ROM mode, and a fresh flash enumerated as `303a:564f` after a power cycle. The single-slot release build also enumerated as `303a:564f` without a CDC port, and a 5-second `arecord` returned cleanly.
 
-The release build (composite, no CDC port) enumerates as `303a:564f` after a power cycle, and a 5-second `arecord` returns cleanly. Confirm it across repeated power cycles before treating it as release-ready.
+Hardware verification of the OTA layout is pending. Check single-slot migration with the merged BOOT image, recovery after an update has changed the selected slot, and release USB audio recording across repeated power cycles.
 
 Reference: [Waveshare flashing guide](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C/Firmware-Flashing) and [Waveshare FAQ](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C/FAQ).
