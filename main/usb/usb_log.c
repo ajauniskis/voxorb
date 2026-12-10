@@ -143,7 +143,8 @@ static void usb_debug_task(void *arg)
 
 void usb_debug_start(void)
 {
-    if (s_tx_lock && xTaskCreate(usb_debug_task, "usb_debug", 4096, NULL, 2, NULL) != pdPASS) {
+    // Snapshot renders LVGL widgets on this task, with the same stack budget as the BSP renderer.
+    if (s_tx_lock && xTaskCreate(usb_debug_task, "usb_debug", 8 * 1024, NULL, 2, NULL) != pdPASS) {
         ESP_LOGE("usb_debug", "Failed to start CDC command task");
     }
 }
