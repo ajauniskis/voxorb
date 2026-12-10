@@ -16,15 +16,17 @@ int main(void)
     assert(mono[3] == INT16_MIN);
 
     audio_capture_submit(input, 4);
-    audio_capture_set_muted(true);
+    assert(audio_capture_set_muted(true));
     assert(audio_capture_is_muted());
     assert(audio_capture_read_mono(mono, 4) == 0);
     audio_capture_submit(input, 4);
+    assert(!audio_capture_set_muted(true));
     assert(audio_capture_read_mono(mono, 4) == 0);
     for (size_t i = 0; i < 4; ++i) assert(mono[i] == 0);
-    audio_capture_set_muted(false);
+    assert(audio_capture_set_muted(false));
     assert(!audio_capture_is_muted());
     audio_capture_submit(input + 1, 1);
+    assert(!audio_capture_set_muted(false));
     assert(audio_capture_read_mono(mono, 1) == 1);
     assert(mono[0] == 1000);
 

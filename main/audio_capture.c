@@ -31,14 +31,28 @@ bool audio_capture_is_muted(void)
     return atomic_load_explicit(&muted, memory_order_acquire);
 }
 
-void audio_capture_set_muted(bool value)
+static bool set_muted(bool value, bool reset)
 {
     capture_lock_acquire();
-    atomic_store_explicit(&muted, value, memory_order_release);
-    atomic_store_explicit(&read_position,
-                          atomic_load_explicit(&write_position, memory_order_acquire),
-                          memory_order_release);
+    const bool changed = audio_capture_is_muted() != value;
+    if (changed || reset) {
+        atomic_store_explicit(&muted, value, memory_order_release);
+        atomic_store_explicit(&read_position,
+                              atomic_load_explicit(&write_position, memory_order_acquire),
+                              memory_order_release);
+    }
     capture_lock_release();
+    return changed;
+}
+
+bool audio_capture_set_muted(bool value)
+{
+    return set_muted(value, false);
+}
+
+void audio_capture_reset_mute(void)
+{
+    set_muted(false, true);
 }
 
 void audio_capture_note_read_failure(void)

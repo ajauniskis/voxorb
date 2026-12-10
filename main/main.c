@@ -6,6 +6,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "mic_mute.h"
 #include "ui.h"
 #include "usb_device_uac.h"
 #include "usb/usb_update.h"
@@ -20,7 +21,7 @@ static const char *TAG = "voxorb";
 static void usb_mic_set_mute(uint32_t mute, void *ctx)
 {
     (void)ctx;
-    audio_capture_set_muted(mute != 0);
+    mic_mute_set(mute != 0);
 }
 
 static uint32_t usb_mic_get_mute(void *ctx)
@@ -31,7 +32,7 @@ static uint32_t usb_mic_get_mute(void *ctx)
 
 void tud_mount_cb(void)
 {
-    audio_capture_set_muted(false);
+    mic_mute_reset();
     usb_update_bus_changed();
 }
 
@@ -123,6 +124,8 @@ void app_main(void)
     ESP_LOGI(TAG, "Firmware baseline ready");
     usb_update_start();
 
+    mic_mute_init();
+
     // Start USB first so the microphone enumerates even when the codec is absent.
     uac_device_config_t uac = {
         .input_cb = usb_mic_input,
@@ -138,6 +141,7 @@ void app_main(void)
     bool microphone_ready = microphone_start();
     if (microphone_ready) {
         usb_update_startup_complete();
+        mic_mute_start_speaker();
     }
     ui_start();
 #if CONFIG_VOXORB_USB_CDC_LOG
