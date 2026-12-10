@@ -31,11 +31,11 @@ bool audio_capture_is_muted(void)
     return atomic_load_explicit(&muted, memory_order_acquire);
 }
 
-static bool set_muted(bool value, bool reset)
+static bool set_muted(bool value, bool discard_pending)
 {
     capture_lock_acquire();
     const bool changed = audio_capture_is_muted() != value;
-    if (changed || reset) {
+    if (changed || discard_pending) {
         atomic_store_explicit(&muted, value, memory_order_release);
         atomic_store_explicit(&read_position,
                               atomic_load_explicit(&write_position, memory_order_acquire),

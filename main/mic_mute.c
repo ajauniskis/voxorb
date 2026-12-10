@@ -4,6 +4,7 @@
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -14,6 +15,8 @@ static const char *TAG = "voxorb_mute";
 enum {
     SPEAKER_VOLUME = 75,
     SPEAKER_BLOCK_FRAMES = AUDIO_CAPTURE_SAMPLE_RATE / 200,
+    ES8311_DAC_MUTE_REGISTER = 0x31,
+    ES8311_DAC_MUTE_MASK = 0x60,
 };
 
 typedef enum {
@@ -22,7 +25,7 @@ typedef enum {
     CUE_UPSTEP,
 } cue_t;
 
-// Issue #42's selected prototype cues, rendered as normalized 48 kHz mono S16LE.
+// The PCM payloads of issue #42's selected 48 kHz mono S16LE WAVs.
 extern const uint8_t downstep_pcm[] asm("_binary_downstep_pcm_start");
 extern const uint8_t downstep_pcm_end[] asm("_binary_downstep_pcm_end");
 extern const uint8_t upstep_pcm[] asm("_binary_upstep_pcm_start");
@@ -72,7 +75,7 @@ void mic_mute_reset(void)
     xSemaphoreGive(mute_lock);
 }
 
-static esp_codec_dev_handle_t open_speaker(void)
+static esp_codec_dev_handle_t open_speaker(esp_codec_dev_sample_info_t *format)
 {
     if (i2c_master_probe(bsp_i2c_get_handle(), ES8311_CODEC_DEFAULT_ADDR >> 1, 50) != ESP_OK) {
         ESP_LOGW(TAG, "ES8311 unavailable");
@@ -80,15 +83,9 @@ static esp_codec_dev_handle_t open_speaker(void)
     }
 
     esp_codec_dev_handle_t speaker = bsp_audio_codec_speaker_init();
-    // Match the microphone's duplex format so the speaker never changes the capture clock or slots.
-    esp_codec_dev_sample_info_t format = {
-        .sample_rate = AUDIO_CAPTURE_SAMPLE_RATE,
-        .bits_per_sample = 16,
-        .channel = 2,
-    };
     if (!speaker ||
         esp_codec_dev_set_out_vol(speaker, SPEAKER_VOLUME) != ESP_CODEC_DEV_OK ||
-        esp_codec_dev_open(speaker, &format) != ESP_CODEC_DEV_OK) {
+        esp_codec_dev_open(speaker, format) != ESP_CODEC_DEV_OK) {
         esp_codec_dev_delete(speaker);
         ESP_LOGW(TAG, "Speaker initialization failed");
         return NULL;
@@ -96,25 +93,63 @@ static esp_codec_dev_handle_t open_speaker(void)
     return speaker;
 }
 
+static bool set_speaker_muted(esp_codec_dev_handle_t speaker, bool muted)
+{
+    // The pinned esp_codec_dev_set_out_mute discards the codec's I2C error.
+    int reg;
+    if (esp_codec_dev_read_reg(speaker, ES8311_DAC_MUTE_REGISTER, &reg) == ESP_CODEC_DEV_OK) {
+        reg &= ~ES8311_DAC_MUTE_MASK;
+        if (muted) {
+            reg |= ES8311_DAC_MUTE_MASK;
+        }
+        if (esp_codec_dev_write_reg(speaker, ES8311_DAC_MUTE_REGISTER, reg) == ESP_CODEC_DEV_OK) {
+            return true;
+        }
+    }
+    ESP_LOGW(TAG, "Speaker mute update failed");
+    return false;
+}
+
 static void speaker_task(void *arg)
 {
-    (void)arg;
-    esp_codec_dev_handle_t speaker = open_speaker();
-    if (!speaker) {
-        vTaskDelete(NULL);
-        return;
-    }
+    esp_codec_dev_handle_t speaker = arg;
     ESP_LOGI(TAG, "Mute cues ready at volume %d", SPEAKER_VOLUME);
 
+    // The BSP uses default DMA sizing and clears sent buffers. Allow one extra block for the FIFO and DAC.
+    const i2s_chan_config_t dma = I2S_CHANNEL_DEFAULT_CONFIG(CONFIG_BSP_I2S_NUM, I2S_ROLE_MASTER);
+    const int64_t drain_us = (dma.dma_desc_num + 1) * dma.dma_frame_num * 1000000LL /
+                             AUDIO_CAPTURE_SAMPLE_RATE;
+    int64_t drains_at = 0;
+    bool speaker_muted = false;
     const uint8_t *pcm = NULL;
     size_t remaining = 0;
-    int16_t stereo[SPEAKER_BLOCK_FRAMES][2];
+    audio_capture_frame_t stereo[SPEAKER_BLOCK_FRAMES];
 
     for (;;) {
         cue_t request;
         if (xQueueReceive(cue_requests, &request, remaining ? 0 : portMAX_DELAY) == pdTRUE) {
+            remaining = 0;
+            if (esp_timer_get_time() < drains_at) {
+                if (!set_speaker_muted(speaker, true)) {
+                    break;
+                }
+                speaker_muted = true;
+                // Let the old DMA samples pass silently while the shared I2S clock keeps running.
+                for (int64_t delay = drains_at - esp_timer_get_time(); delay > 0;
+                     delay = drains_at - esp_timer_get_time()) {
+                    vTaskDelay(pdMS_TO_TICKS(delay / 1000) + 1);
+                }
+                xQueueReceive(cue_requests, &request, 0);
+            }
             if (request == CUE_STOP) {
-                remaining = 0;
+                continue;
+            }
+            if (speaker_muted && !set_speaker_muted(speaker, false)) {
+                break;
+            }
+            speaker_muted = false;
+            cue_t newer;
+            if (xQueuePeek(cue_requests, &newer, 0) == pdTRUE) {
                 continue;
             }
             pcm = request == CUE_DOWNSTEP ? downstep_pcm : upstep_pcm;
@@ -126,11 +161,12 @@ static void speaker_task(void *arg)
         const size_t frames = remaining < SPEAKER_BLOCK_FRAMES ? remaining : SPEAKER_BLOCK_FRAMES;
         for (size_t i = 0; i < frames; ++i) {
             const int16_t sample = (uint16_t)pcm[0] | ((uint16_t)pcm[1] << 8);
-            stereo[i][0] = sample;
-            stereo[i][1] = sample;
+            stereo[i].pcm[0] = sample;
+            stereo[i].pcm[1] = sample;
             pcm += sizeof(sample);
         }
         const int result = esp_codec_dev_write(speaker, stereo, frames * sizeof(stereo[0]));
+        drains_at = esp_timer_get_time() + drain_us;
         if (result != ESP_CODEC_DEV_OK) {
             ESP_LOGW(TAG, "Speaker write failed (%d)", result);
             remaining = 0;
@@ -138,11 +174,18 @@ static void speaker_task(void *arg)
         }
         remaining -= frames;
     }
+    esp_codec_dev_delete(speaker);
+    vTaskDelete(NULL);
 }
 
-void mic_mute_start_speaker(void)
+void mic_mute_start_speaker(esp_codec_dev_sample_info_t *format)
 {
-    if (xTaskCreate(speaker_task, "mute_cue", 4096, NULL, 4, NULL) != pdPASS) {
+    esp_codec_dev_handle_t speaker = open_speaker(format);
+    if (!speaker) {
+        return;
+    }
+    if (xTaskCreate(speaker_task, "mute_cue", 4096, speaker, 4, NULL) != pdPASS) {
+        esp_codec_dev_delete(speaker);
         ESP_LOGW(TAG, "Speaker task failed to start");
     }
 }

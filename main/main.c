@@ -106,6 +106,9 @@ static bool microphone_start(void)
         ESP_LOGE(TAG, "Microphone initialization failed");
         return false;
     }
+
+    // Opening the optional speaker briefly stops TX, which drives the shared I2S clock.
+    mic_mute_start_speaker(&format);
     if (xTaskCreate(capture_task, "capture", 4096, microphone, 5, NULL) != pdPASS) {
         esp_codec_dev_close(microphone);
         ESP_LOGE(TAG, "Microphone capture task failed to start");
@@ -141,7 +144,6 @@ void app_main(void)
     bool microphone_ready = microphone_start();
     if (microphone_ready) {
         usb_update_startup_complete();
-        mic_mute_start_speaker();
     }
     ui_start();
 #if CONFIG_VOXORB_USB_CDC_LOG
