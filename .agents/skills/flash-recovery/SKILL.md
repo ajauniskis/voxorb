@@ -7,7 +7,7 @@ description: Flash VoxOrb firmware or recover the Waveshare ESP32-S3-Touch-AMOLE
 
 Use this skill when flashing the VoxOrb board, diagnosing a failed flash, or changing the native USB interface. Read [the firmware setup](../../../docs/development.md#build-from-a-clean-checkout-on-omarchy-linux) first.
 
-The VoxOrb firmware runs TinyUSB on the native USB port. Every build logs on UART0 (test pads `TP5` and `TP6`, see the [firmware setup](../../../docs/development.md#usb-microphone)). The dev build (`sdkconfig.dev.defaults`) also adds a CDC serial port for logs, see [dev build with logs](../../../docs/development.md#dev-build-with-logs). Every flash uses ROM download mode.
+The VoxOrb firmware runs TinyUSB on the native USB port. Every build logs on UART0 (test pads `TP5` and `TP6`, see the [firmware setup](../../../docs/development.md#usb-microphone)). The dev build (`sdkconfig.dev.defaults`) also adds a CDC serial port for logs, see [dev build with logs](../../../docs/development.md#dev-build-with-logs). Use ROM download mode to provision the partition layout or recover a unit. An installed updater-capable unit can use the [USB update procedure](../../../INSTALL.md).
 
 ## Flash
 
@@ -28,7 +28,11 @@ The VoxOrb firmware runs TinyUSB on the native USB port. Every build logs on UAR
    idf.py -B build-dev -p "$PORT" flash
    ```
 
-   For a shipped (non-dev) build, use `idf.py -p "$PORT" flash` with the default build directory.
+   For a shipped build, use the signed merged BOOT image from the release. Set `BOOT_IMAGE` to the exact asset for that release and write it at `0x0`.
+
+   ```bash
+   python -m esptool --chip esp32s3 --port "$PORT" write_flash 0x0 "$BOOT_IMAGE"
+   ```
 
    Before flashing, check that the same process can access the port:
 
@@ -45,7 +49,7 @@ The VoxOrb firmware runs TinyUSB on the native USB port. Every build logs on UAR
 
    If the agent environment blocks `sudo` (for example, `no new privileges`), stop and ask the user to run that exact ACL command in a host terminal. Do not retry privilege escalation from the sandbox. The ACL applies only to this device node; resolve `$PORT` and reapply it after USB re-enumeration.
 
-4. After the flash, confirm the board re-enumerates as `303a:564f` (`VoxOrb`) with `lsusb -d 303a:564f`. If it still shows `303a:1001`, release **BOOT**, fully power-cycle the board, and check again. On a dev build, the CDC log port appears as a second `cdc_acm` node once the board enumerates. Lines are sent only while a host has the port open and asserts DTR. Read it with pyserial, which asserts DTR by default: `serial.Serial("/dev/serial/by-id/usb-Espressif_VoxOrb_12345678-if02", 115200)`. Plain `cat` doesn't assert DTR, so it gets nothing. CDC ignores the baud rate.
+4. After the flash, confirm the board re-enumerates as `303a:564f` (`VoxOrb`) with `lsusb -d 303a:564f`. If it still shows `303a:1001`, release **BOOT**, fully power-cycle the board, and check again. On a dev build, the CDC log port appears as a second `cdc_acm` node once the board enumerates. Lines are sent only while a host has the port open and asserts DTR. Read it with pyserial, which asserts DTR by default: `serial.Serial(port, 115200)` using the VoxOrb symlink returned by `ls /dev/serial/by-id/`. Plain `cat` doesn't assert DTR, so it gets nothing. CDC ignores the baud rate.
 
 If the port disappears or changes, resolve the symlink again and check access on the new node. A per-device ACL must be reapplied when Linux recreates the node.
 
@@ -76,8 +80,8 @@ If the serial port exists but esptool reports `Permission denied`, check `id -nG
 
 Do not erase the full flash unless the task specifically requires it.
 
-BOOT recovery is verified on the rev1.1 board. A deliberately broken image dropped off USB, the BOOT procedure reached ROM mode, and a fresh flash enumerated as `303a:564f` after a power cycle.
+On the rev1.1 board with the previous single-slot layout, a deliberately broken image dropped off USB, the BOOT procedure reached ROM mode, and a fresh flash enumerated as `303a:564f` after a power cycle. The single-slot release build also enumerated as `303a:564f` without a CDC port, and a 5-second `arecord` returned cleanly.
 
-The release build (composite, no CDC port) enumerates as `303a:564f` after a power cycle, and a 5-second `arecord` returns cleanly. Confirm it across repeated power cycles before treating it as release-ready.
+Hardware verification of the OTA layout is pending. Check single-slot migration with the merged BOOT image, recovery after an update has changed the selected slot, and release USB audio recording across repeated power cycles.
 
 Reference: [Waveshare flashing guide](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C/Firmware-Flashing) and [Waveshare FAQ](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C/FAQ).

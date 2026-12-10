@@ -5,52 +5,50 @@ description: Build VoxOrb and verify ESP32-S3 firmware startup locally in Espres
 
 # VoxOrb QEMU smoke test
 
-Run the firmware build after meaningful firmware changes once the build is available. Use the smoke test when verifying startup in emulation. During development, run it against the dev build (`build-dev`, see [dev build with logs](../../../docs/development.md#dev-build-with-logs)). Shipped builds use the default `build` directory.
+Run this after meaningful firmware changes. Activate the pinned ESP-IDF environment from [Firmware development](../../../docs/development.md#build-from-a-clean-checkout-on-omarchy-linux) in Bash and check `idf.py --version`. If `qemu-system-xtensa` is missing, install `qemu-xtensa` with `python "$IDF_PATH/tools/idf_tools.py" install qemu-xtensa`, then activate the environment again.
 
-1. Open a Bash shell in the VoxOrb checkout. Activate the pinned ESP-IDF environment from [Firmware development](../../../docs/development.md#build-from-a-clean-checkout-on-omarchy-linux). Check that `idf.py --version` reports the documented version.
+## Unattended dev smoke test
 
-2. Check for Espressif's Xtensa QEMU. If missing, install it with the activated ESP-IDF toolchain, then activate the environment again. For host dependencies, see the [ESP-IDF QEMU guide](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32s3/api-guides/tools/qemu.html).
+Run from the repo root. This QEMU build crashes when the bootloader writes its first OTA record and maps all available data address space with its default 32 MiB of PSRAM. For emulation, initialize `ota_0` in a temporary flash image and use 8 MiB of PSRAM. The temporary image is for QEMU only.
 
-   ```bash
-   command -v qemu-system-xtensa
-   # If missing:
-   python "$IDF_PATH/tools/idf_tools.py" install qemu-xtensa
-   source "$IDF_PATH/export.sh"
-   ```
+```bash
+(
+  set -e
+  idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev \
+    -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults" build
+  qemu_dir=$(mktemp -d)
+  trap 'rm -rf "$qemu_dir"' EXIT
+  (
+    cd build-dev
+    python -m esptool --chip esp32s3 merge_bin --fill-flash-size 16MB \
+      --output "$qemu_dir/flash.bin" @flash_args
+  )
+  python - "$qemu_dir/flash.bin" build-dev <<'PY'
+import json
+import struct
+import sys
+import zlib
+from pathlib import Path
 
-3. Build and boot the firmware. Look for `Firmware baseline ready` in the boot log, then press **Ctrl+]** to exit the monitor.
+flash = Path(sys.argv[1])
+build = Path(sys.argv[2])
+otadata = json.loads((build / 'flasher_args.json').read_text())['otadata']
+ota_offset = int(otadata['offset'], 0)
+ota_size = (build / otadata['file']).stat().st_size
+image = bytearray(flash.read_bytes())
+assert image[ota_offset:ota_offset + ota_size] == b'\xff' * ota_size
+seq = struct.pack('<I', 1)
+struct.pack_into('<I20sII', image, ota_offset, 1, b'\xff' * 20, 2, zlib.crc32(seq, 0xffffffff))
+flash.write_bytes(image)
+PY
+  qemu_status=0
+  timeout 30s idf.py -B build-dev qemu --flash-file "$qemu_dir/flash.bin" \
+    --qemu-extra-args='-m 8M' </dev/null >build-dev/qemu-smoke.log 2>&1 || qemu_status=$?
+  test "$qemu_status" -eq 124
+  grep -F 'Firmware baseline ready' build-dev/qemu-smoke.log
+)
+```
 
-   ```bash
-   idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev \
-     -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults" build && idf.py -B build-dev qemu monitor
-   ```
+For a signed release, [package the release artifacts](../../../docs/signed-release.md#package-the-release) into `build/`. Copy the merged BOOT binary to the temporary flash file and pad that file to 16 MiB with `0xFF`. Run the same OTA seed with `build` as its second argument and run QEMU with `-B build`.
 
-4. For an unattended check, run this Bash block from the same activated shell. It succeeds only if the build passes, the emulator stays up until the timeout, and the startup message appears. On failure, inspect `build-dev/qemu-smoke.log`.
-
-   ```bash
-   (
-     idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev \
-       -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults" build || exit $?
-     qemu_status=0
-     timeout 30s idf.py -B build-dev qemu </dev/null >build-dev/qemu-smoke.log 2>&1 || qemu_status=$?
-     test "$qemu_status" -eq 124 &&
-       grep -F 'Firmware baseline ready' build-dev/qemu-smoke.log
-   )
-   ```
-
-5. During development, run the same check on the dev build in `build-dev`. It uses the dev configuration from [dev build with logs](../../../docs/development.md#dev-build-with-logs):
-
-   ```bash
-    40|   (
-     idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev \
-       -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults" build || exit $?
-     qemu_status=0
-     timeout 30s idf.py -B build-dev qemu </dev/null >build-dev/qemu-smoke.log 2>&1 || qemu_status=$?
-     test "$qemu_status" -eq 124 &&
-       grep -F 'Firmware baseline ready' build-dev/qemu-smoke.log
-   )
-   ```
-
-QEMU has no USB PHY. In the USB microphone firmware, TinyUSB init fails after `Firmware baseline ready`, the log shows `USB microphone initialization failed`, and `app_main` returns before the codec starts. The smoke test passes because it checks only the baseline line.
-
-Report build, QEMU boot, and physical hardware results separately. Say which build they cover: the dev build in `build-dev` or the release build in `build`. List pending hardware checks. Display, touch, microphone capture, and USB audio require the Waveshare board.
+QEMU reaches `Firmware baseline ready`, then logs `USB microphone initialization failed` because it has no USB PHY. Report the build and startup results for each build variant. Record USB enumeration, microphone, and OTA behavior separately on the Waveshare board.
