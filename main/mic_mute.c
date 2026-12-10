@@ -15,6 +15,7 @@ static const char *TAG = "voxorb_mute";
 enum {
     SPEAKER_VOLUME = 75,
     SPEAKER_BLOCK_FRAMES = AUDIO_CAPTURE_SAMPLE_RATE / 200,
+    CUE_SETTLE_US = 35000,
     ES8311_DAC_MUTE_REGISTER = 0x31,
     ES8311_DAC_MUTE_MASK = 0x60,
 };
@@ -24,6 +25,11 @@ typedef enum {
     CUE_DOWNSTEP,
     CUE_UPSTEP,
 } cue_t;
+
+typedef struct {
+    cue_t cue;
+    int64_t play_at;
+} cue_request_t;
 
 // The PCM payloads of issue #42's selected 48 kHz mono S16LE WAVs.
 extern const uint8_t downstep_pcm[] asm("_binary_downstep_pcm_start");
@@ -39,16 +45,19 @@ void mic_mute_init(void)
 {
     static StaticSemaphore_t lock_storage;
     static StaticQueue_t queue_storage;
-    static uint8_t request_storage[sizeof(cue_t)];
+    static uint8_t request_storage[sizeof(cue_request_t)];
     mute_lock = xSemaphoreCreateMutexStatic(&lock_storage);
-    cue_requests = xQueueCreateStatic(1, sizeof(cue_t), request_storage, &queue_storage);
+    cue_requests = xQueueCreateStatic(1, sizeof(cue_request_t), request_storage, &queue_storage);
 }
 
 static void set_muted_locked(bool muted)
 {
     if (audio_capture_set_muted(muted)) {
-        const cue_t cue = muted ? CUE_DOWNSTEP : CUE_UPSTEP;
-        xQueueOverwrite(cue_requests, &cue);
+        const cue_request_t request = {
+            .cue = muted ? CUE_DOWNSTEP : CUE_UPSTEP,
+            .play_at = esp_timer_get_time() + CUE_SETTLE_US,
+        };
+        xQueueOverwrite(cue_requests, &request);
     }
 }
 
@@ -70,8 +79,8 @@ void mic_mute_reset(void)
 {
     xSemaphoreTake(mute_lock, portMAX_DELAY);
     audio_capture_reset_mute();
-    const cue_t cue = CUE_STOP;
-    xQueueOverwrite(cue_requests, &cue);
+    const cue_request_t request = { .cue = CUE_STOP };
+    xQueueOverwrite(cue_requests, &request);
     xSemaphoreGive(mute_lock);
 }
 
@@ -126,7 +135,7 @@ static void speaker_task(void *arg)
     audio_capture_frame_t stereo[SPEAKER_BLOCK_FRAMES];
 
     for (;;) {
-        cue_t request;
+        cue_request_t request;
         if (xQueueReceive(cue_requests, &request, remaining ? 0 : portMAX_DELAY) == pdTRUE) {
             remaining = 0;
             if (esp_timer_get_time() < drains_at) {
@@ -134,26 +143,29 @@ static void speaker_task(void *arg)
                     break;
                 }
                 speaker_muted = true;
-                // Let the old DMA samples pass silently while the shared I2S clock keeps running.
-                for (int64_t delay = drains_at - esp_timer_get_time(); delay > 0;
-                     delay = drains_at - esp_timer_get_time()) {
-                    vTaskDelay(pdMS_TO_TICKS(delay / 1000) + 1);
-                }
-                xQueueReceive(cue_requests, &request, 0);
             }
-            if (request == CUE_STOP) {
+            // Let old DMA samples drain silently while rapid reversals can replace the request.
+            for (;;) {
+                const int64_t ready_at = request.play_at > drains_at ? request.play_at : drains_at;
+                const int64_t delay = ready_at - esp_timer_get_time();
+                if (delay <= 0) {
+                    break;
+                }
+                xQueueReceive(cue_requests, &request, pdMS_TO_TICKS(delay / 1000) + 1);
+            }
+            if (request.cue == CUE_STOP) {
                 continue;
             }
             if (speaker_muted && !set_speaker_muted(speaker, false)) {
                 break;
             }
             speaker_muted = false;
-            cue_t newer;
+            cue_request_t newer;
             if (xQueuePeek(cue_requests, &newer, 0) == pdTRUE) {
                 continue;
             }
-            pcm = request == CUE_DOWNSTEP ? downstep_pcm : upstep_pcm;
-            const uint8_t *end = request == CUE_DOWNSTEP ? downstep_pcm_end : upstep_pcm_end;
+            pcm = request.cue == CUE_DOWNSTEP ? downstep_pcm : upstep_pcm;
+            const uint8_t *end = request.cue == CUE_DOWNSTEP ? downstep_pcm_end : upstep_pcm_end;
             remaining = (end - pcm) / sizeof(int16_t);
         }
 
