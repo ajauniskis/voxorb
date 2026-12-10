@@ -13,6 +13,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "mic_mute.h"
 
 static const char *TAG = "voxorb_ui";
 
@@ -126,7 +127,7 @@ bool ui_debug_snapshot(lv_draw_buf_t *image)
 static void mute_button_event(lv_event_t *event)
 {
     (void)event;
-    audio_capture_set_muted(!audio_capture_is_muted());
+    mic_mute_toggle();
 }
 
 // Offsets are from the screen center.

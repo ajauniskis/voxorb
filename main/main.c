@@ -6,6 +6,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "mic_mute.h"
 #include "ui.h"
 #include "usb_device_uac.h"
 #include "usb/usb_update.h"
@@ -20,7 +21,7 @@ static const char *TAG = "voxorb";
 static void usb_mic_set_mute(uint32_t mute, void *ctx)
 {
     (void)ctx;
-    audio_capture_set_muted(mute != 0);
+    mic_mute_set(mute != 0);
 }
 
 static uint32_t usb_mic_get_mute(void *ctx)
@@ -31,7 +32,7 @@ static uint32_t usb_mic_get_mute(void *ctx)
 
 void tud_mount_cb(void)
 {
-    audio_capture_set_muted(false);
+    mic_mute_reset();
     usb_update_bus_changed();
 }
 
@@ -105,6 +106,9 @@ static bool microphone_start(void)
         ESP_LOGE(TAG, "Microphone initialization failed");
         return false;
     }
+
+    // Opening the optional speaker briefly stops TX, which drives the shared I2S clock.
+    mic_mute_start_speaker(&format);
     if (xTaskCreate(capture_task, "capture", 4096, microphone, 5, NULL) != pdPASS) {
         esp_codec_dev_close(microphone);
         ESP_LOGE(TAG, "Microphone capture task failed to start");
@@ -122,6 +126,8 @@ void app_main(void)
 #endif
     ESP_LOGI(TAG, "Firmware baseline ready");
     usb_update_start();
+
+    mic_mute_init();
 
     // Start USB first so the microphone enumerates even when the codec is absent.
     uac_device_config_t uac = {

@@ -23,6 +23,8 @@ typedef struct {
 size_t audio_capture_read(audio_capture_frame_t *frames, size_t count);
 // Reads +12 dB mono averages, saturates to S16, zero-fills underruns; returns frames copied.
 size_t audio_capture_read_mono(int16_t *samples, size_t count);
-void audio_capture_set_muted(bool muted);
+// Returns whether the effective state changed.
+bool audio_capture_set_muted(bool muted);
+void audio_capture_reset_mute(void);
 bool audio_capture_is_muted(void);
 audio_capture_stats_t audio_capture_stats(void);
