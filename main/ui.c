@@ -56,7 +56,7 @@ static void refresh_mic_color(lv_timer_t *timer)
     update_mic_color();
 }
 
-static void update_display(void)
+static void update_host_screen_visibility(void)
 {
     // A bus reset clears TinyUSB's mounted state without an unmount callback.
     const bool host_active = tud_ready();
@@ -67,10 +67,10 @@ static void update_display(void)
     lv_obj_set_hidden(s_no_host, host_active || esp_timer_get_time() >= s_no_host_until_us);
 }
 
-static void refresh_display(lv_timer_t *timer)
+static void refresh_host_screen_visibility(lv_timer_t *timer)
 {
     (void)timer;
-    update_display();
+    update_host_screen_visibility();
 }
 
 #if CONFIG_VOXORB_USB_CDC_LOG
@@ -96,7 +96,7 @@ bool ui_debug_tap(int x, int y)
         bsp_display_unlock();
         return false;
     }
-    update_display();
+    update_host_screen_visibility();
     s_debug_point = (lv_point_t){x, y};
     s_debug_state = LV_INDEV_STATE_PRESSED;
     lv_indev_read(s_debug_pointer);
@@ -126,7 +126,7 @@ bool ui_debug_snapshot(lv_draw_buf_t *image)
         lv_obj_t *screen = s_mic[0] ? lv_screen_active() : NULL;
         if (screen &&
             lv_draw_buf_init(image, BSP_LCD_H_RES, BSP_LCD_V_RES, format, stride, pixels, size) == LV_RESULT_OK) {
-            update_display();
+            update_host_screen_visibility();
             update_mic_color();
             ok = lv_snapshot_take_to_draw_buf(screen, format, image) == LV_RESULT_OK &&
                  image->header.w == BSP_LCD_H_RES && image->header.h == BSP_LCD_V_RES;
@@ -151,8 +151,10 @@ static void mute_button_event(lv_event_t *event)
 static void no_host_tap_event(lv_event_t *event)
 {
     (void)event;
-    s_no_host_until_us = esp_timer_get_time() + NO_HOST_DURATION_US;
-    update_display();
+    if (!tud_ready()) {
+        s_no_host_until_us = esp_timer_get_time() + NO_HOST_DURATION_US;
+        update_host_screen_visibility();
+    }
 }
 
 // Offsets are from the parent's center.
@@ -161,7 +163,7 @@ static lv_obj_t *icon_rect(lv_obj_t *parent, lv_coord_t w, lv_coord_t h, lv_coor
 {
     lv_obj_t *obj = lv_obj_create(parent);
     lv_obj_remove_style_all(obj);
-    lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(obj, false);
     lv_obj_set_size(obj, w, h);
     lv_obj_align(obj, LV_ALIGN_CENTER, x, y);
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
@@ -174,7 +176,8 @@ static lv_obj_t *create_no_host_message(lv_obj_t *screen)
 {
     lv_obj_t *message = lv_obj_create(screen);
     lv_obj_remove_style_all(message);
-    lv_obj_remove_flag(message, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(message, false);
+    lv_obj_set_scrollable(message, false);
     lv_obj_set_size(message, 160, 108);
     lv_obj_center(message);
 
@@ -208,8 +211,8 @@ void ui_start(void)
     lv_obj_t *screen = lv_screen_active();
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(screen, false);
+    lv_obj_set_clickable(screen, true);
     lv_obj_add_event_cb(screen, no_host_tap_event, LV_EVENT_SHORT_CLICKED, NULL);
 
     s_mic_button = lv_button_create(screen);
@@ -217,6 +220,8 @@ void ui_start(void)
     lv_obj_set_size(s_mic_button, 144, 168);
     lv_obj_align(s_mic_button, LV_ALIGN_CENTER, 0, -6);
     lv_obj_add_event_cb(s_mic_button, mute_button_event, LV_EVENT_CLICKED, NULL);
+    // A tap can still reach the mic button if USB went inactive during the press.
+    lv_obj_add_event_cb(s_mic_button, no_host_tap_event, LV_EVENT_SHORT_CLICKED, NULL);
 
     const lv_color_t idle = lv_color_hex(COLOR_IDLE);
     s_mic[0] = icon_rect(s_mic_button, 60, 90, 0, -24, 30, idle);
@@ -225,7 +230,7 @@ void ui_start(void)
 
     // Lower half of a 120 px circle centered on the capsule, drawn as a thick track.
     s_mic[1] = lv_arc_create(s_mic_button);
-    lv_obj_remove_flag(s_mic[1], LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(s_mic[1], false);
     lv_obj_remove_style(s_mic[1], NULL, LV_PART_KNOB);
     lv_obj_remove_style(s_mic[1], NULL, LV_PART_INDICATOR);
     lv_arc_set_bg_angles(s_mic[1], 0, 180);
@@ -245,12 +250,12 @@ void ui_start(void)
         lv_indev_set_mode(s_debug_pointer, LV_INDEV_MODE_EVENT);
     }
 #endif
-    update_display();
+    update_host_screen_visibility();
     update_mic_color();
     // The pinned BSP starts at zero brightness so its initial frame stays hidden.
     lv_refr_now(display);
     bsp_display_backlight_on();
-    if (!lv_timer_create(refresh_display, 20, NULL) ||
+    if (!lv_timer_create(refresh_host_screen_visibility, 20, NULL) ||
         !lv_timer_create(refresh_mic_color, 200, NULL)) {
         ESP_LOGE(TAG, "UI timers failed to start");
     }

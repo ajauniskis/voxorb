@@ -171,7 +171,9 @@ still requires the board.
 
 ### Screen indicator
 
-Tap the AMOLED microphone icon to mute or unmute VoxOrb. The icon is red when muted, green when streaming unmuted, and grey when idle and unmuted. The microphone callback marks each pull, and the stream indicator times out when pulls stop for 500 ms. The icon doesn't show whether the host is mounted, so it can't tell an unplugged board from a host that never opened the stream.
+The AMOLED shows the microphone icon while the USB connection is mounted and awake, even when capture is idle. Tap the icon to mute or unmute VoxOrb. The icon is red when muted, green when streaming unmuted, and grey when idle and unmuted. The microphone callback marks each pull, and the stream indicator times out when pulls stop for 500 ms.
+
+The AMOLED is dark while USB is inactive. A local tap shows a USB plug and **No host** for three seconds from the latest tap and leaves a suspended host asleep. The microphone icon returns as soon as the USB connection is active again.
 
 ## Verification
 
