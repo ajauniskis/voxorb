@@ -2,7 +2,7 @@
 
 #include "sdkconfig.h"
 
-// Starts the AMOLED and shows a tappable microphone icon with mute and stream status.
+// Starts the AMOLED and touch UI, which follows the USB connection state.
 void ui_start(void);
 
 // Call from the USB microphone callback. The icon stays green while calls keep arriving.

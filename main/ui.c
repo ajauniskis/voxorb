@@ -11,14 +11,14 @@
 #endif
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "mic_mute.h"
+#include "tusb.h"
 
 static const char *TAG = "voxorb_ui";
 
 // The host pulls audio every 10 ms while streaming, so 500 ms without a pull means it stopped.
 #define STREAM_TIMEOUT_US (500 * 1000)
+#define NO_HOST_DURATION_US (3 * 1000 * 1000)
 #define COLOR_IDLE 0x606060
 #define COLOR_STREAMING 0x00C853
 #define COLOR_MUTED 0xD32F2F
@@ -28,6 +28,9 @@ static const char *TAG = "voxorb_ui";
 #define MIC_PARTS 4
 static _Atomic int64_t s_last_pull_us;
 static lv_obj_t *s_mic[MIC_PARTS];
+static lv_obj_t *s_mic_button;
+static lv_obj_t *s_no_host;
+static int64_t s_no_host_until_us;
 
 void ui_note_mic_pull(void)
 {
@@ -47,16 +50,27 @@ static void update_mic_color(void)
     lv_obj_set_style_bg_color(s_mic[3], color, 0);
 }
 
-static void ui_task(void *arg)
+static void refresh_mic_color(lv_timer_t *timer)
 {
-    (void)arg;
-    for (;;) {
-        if (bsp_display_lock(100) == ESP_OK) {
-            update_mic_color();
-            bsp_display_unlock();
-        }
-        vTaskDelay(pdMS_TO_TICKS(200));
+    (void)timer;
+    update_mic_color();
+}
+
+static void update_display(void)
+{
+    // A bus reset clears TinyUSB's mounted state without an unmount callback.
+    const bool host_active = tud_ready();
+    if (host_active) {
+        s_no_host_until_us = 0;
     }
+    lv_obj_set_hidden(s_mic_button, !host_active);
+    lv_obj_set_hidden(s_no_host, host_active || esp_timer_get_time() >= s_no_host_until_us);
+}
+
+static void refresh_display(lv_timer_t *timer)
+{
+    (void)timer;
+    update_display();
 }
 
 #if CONFIG_VOXORB_USB_CDC_LOG
@@ -82,6 +96,7 @@ bool ui_debug_tap(int x, int y)
         bsp_display_unlock();
         return false;
     }
+    update_display();
     s_debug_point = (lv_point_t){x, y};
     s_debug_state = LV_INDEV_STATE_PRESSED;
     lv_indev_read(s_debug_pointer);
@@ -111,6 +126,7 @@ bool ui_debug_snapshot(lv_draw_buf_t *image)
         lv_obj_t *screen = s_mic[0] ? lv_screen_active() : NULL;
         if (screen &&
             lv_draw_buf_init(image, BSP_LCD_H_RES, BSP_LCD_V_RES, format, stride, pixels, size) == LV_RESULT_OK) {
+            update_display();
             update_mic_color();
             ok = lv_snapshot_take_to_draw_buf(screen, format, image) == LV_RESULT_OK &&
                  image->header.w == BSP_LCD_H_RES && image->header.h == BSP_LCD_V_RES;
@@ -127,11 +143,21 @@ bool ui_debug_snapshot(lv_draw_buf_t *image)
 static void mute_button_event(lv_event_t *event)
 {
     (void)event;
-    mic_mute_toggle();
+    if (tud_ready()) {
+        mic_mute_toggle();
+    }
 }
 
-// Offsets are from the screen center.
-static lv_obj_t *mic_rect(lv_obj_t *parent, lv_coord_t w, lv_coord_t h, lv_coord_t x, lv_coord_t y, lv_coord_t radius)
+static void no_host_tap_event(lv_event_t *event)
+{
+    (void)event;
+    s_no_host_until_us = esp_timer_get_time() + NO_HOST_DURATION_US;
+    update_display();
+}
+
+// Offsets are from the parent's center.
+static lv_obj_t *icon_rect(lv_obj_t *parent, lv_coord_t w, lv_coord_t h, lv_coord_t x, lv_coord_t y,
+                           lv_coord_t radius, lv_color_t color)
 {
     lv_obj_t *obj = lv_obj_create(parent);
     lv_obj_remove_style_all(obj);
@@ -139,9 +165,33 @@ static lv_obj_t *mic_rect(lv_obj_t *parent, lv_coord_t w, lv_coord_t h, lv_coord
     lv_obj_set_size(obj, w, h);
     lv_obj_align(obj, LV_ALIGN_CENTER, x, y);
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(obj, lv_color_hex(COLOR_IDLE), 0);
+    lv_obj_set_style_bg_color(obj, color, 0);
     lv_obj_set_style_radius(obj, radius, 0);
     return obj;
+}
+
+static lv_obj_t *create_no_host_message(lv_obj_t *screen)
+{
+    lv_obj_t *message = lv_obj_create(screen);
+    lv_obj_remove_style_all(message);
+    lv_obj_remove_flag(message, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(message, 160, 108);
+    lv_obj_center(message);
+
+    const lv_color_t white = lv_color_white();
+    const lv_color_t black = lv_color_black();
+    icon_rect(message, 30, 20, 0, -42, 3, white);
+    icon_rect(message, 44, 32, 0, -20, 6, white);
+    icon_rect(message, 8, 16, 0, 0, 3, white);
+    icon_rect(message, 5, 6, -6, -44, 1, black);
+    icon_rect(message, 5, 6, 6, -44, 1, black);
+
+    lv_obj_t *label = lv_label_create(message);
+    lv_label_set_text(label, "No host");
+    lv_obj_set_style_text_color(label, white, 0);
+    lv_obj_set_style_text_font(label, &lv_font_montserrat_28, 0);
+    lv_obj_align(label, LV_ALIGN_BOTTOM_MID, 0, 0);
+    return message;
 }
 
 void ui_start(void)
@@ -151,27 +201,30 @@ void ui_start(void)
         ESP_LOGE(TAG, "Display initialization failed");
         return;
     }
-    bsp_display_backlight_on();
-
     if (bsp_display_lock(1000) != ESP_OK) {
         ESP_LOGE(TAG, "Display lock timed out");
         return;
     }
     lv_obj_t *screen = lv_screen_active();
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(screen, no_host_tap_event, LV_EVENT_SHORT_CLICKED, NULL);
 
-    lv_obj_t *mic_button = lv_button_create(screen);
-    lv_obj_remove_style_all(mic_button);
-    lv_obj_set_size(mic_button, 144, 168);
-    lv_obj_align(mic_button, LV_ALIGN_CENTER, 0, -6);
-    lv_obj_add_event_cb(mic_button, mute_button_event, LV_EVENT_CLICKED, NULL);
+    s_mic_button = lv_button_create(screen);
+    lv_obj_remove_style_all(s_mic_button);
+    lv_obj_set_size(s_mic_button, 144, 168);
+    lv_obj_align(s_mic_button, LV_ALIGN_CENTER, 0, -6);
+    lv_obj_add_event_cb(s_mic_button, mute_button_event, LV_EVENT_CLICKED, NULL);
 
-    s_mic[0] = mic_rect(mic_button, 60, 90, 0, -24, 30);
-    s_mic[2] = mic_rect(mic_button, 8, 24, 0, 48, 0);
-    s_mic[3] = mic_rect(mic_button, 44, 8, 0, 64, 0);
+    const lv_color_t idle = lv_color_hex(COLOR_IDLE);
+    s_mic[0] = icon_rect(s_mic_button, 60, 90, 0, -24, 30, idle);
+    s_mic[2] = icon_rect(s_mic_button, 8, 24, 0, 48, 0, idle);
+    s_mic[3] = icon_rect(s_mic_button, 44, 8, 0, 64, 0, idle);
 
     // Lower half of a 120 px circle centered on the capsule, drawn as a thick track.
-    s_mic[1] = lv_arc_create(mic_button);
+    s_mic[1] = lv_arc_create(s_mic_button);
     lv_obj_remove_flag(s_mic[1], LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_style(s_mic[1], NULL, LV_PART_KNOB);
     lv_obj_remove_style(s_mic[1], NULL, LV_PART_INDICATOR);
@@ -181,7 +234,8 @@ void ui_start(void)
     lv_obj_set_style_bg_opa(s_mic[1], LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(s_mic[1], 0, 0);
     lv_obj_set_style_arc_width(s_mic[1], 8, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(s_mic[1], lv_color_hex(COLOR_IDLE), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(s_mic[1], idle, LV_PART_MAIN);
+    s_no_host = create_no_host_message(screen);
 #if CONFIG_VOXORB_USB_CDC_LOG
     s_debug_pointer = lv_indev_create();
     if (s_debug_pointer) {
@@ -191,9 +245,14 @@ void ui_start(void)
         lv_indev_set_mode(s_debug_pointer, LV_INDEV_MODE_EVENT);
     }
 #endif
-    bsp_display_unlock();
-
-    if (xTaskCreate(ui_task, "ui", 4096, NULL, 3, NULL) != pdPASS) {
-        ESP_LOGE(TAG, "UI task failed to start");
+    update_display();
+    update_mic_color();
+    // The pinned BSP starts at zero brightness so its initial frame stays hidden.
+    lv_refr_now(display);
+    bsp_display_backlight_on();
+    if (!lv_timer_create(refresh_display, 20, NULL) ||
+        !lv_timer_create(refresh_mic_color, 200, NULL)) {
+        ESP_LOGE(TAG, "UI timers failed to start");
     }
+    bsp_display_unlock();
 }
