@@ -113,8 +113,10 @@ int main(void)
     assert(mono[0] == 1000);
 
     audio_capture_submit(input + 1, 1);
-    audio_capture_reset_mute();
-    assert(!audio_capture_is_muted());
+    audio_capture_reset_muted();
+    assert(audio_capture_is_muted());
+    audio_capture_submit(input + 1, 1);
+    assert(audio_capture_set_muted(false));
     assert(audio_capture_read_mono(mono, 1, 1) == 0);
     assert(mono[0] == 0);
     audio_capture_frame_t incoming[AUDIO_CAPTURE_CAPACITY + 1];

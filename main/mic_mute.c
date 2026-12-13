@@ -1,5 +1,7 @@
 #include "mic_mute.h"
 
+#include <stdatomic.h>
+
 #include "audio_capture.h"
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev_defaults.h"
@@ -9,6 +11,8 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "tusb.h"
+#include "uac_descriptors.h"
 
 static const char *TAG = "voxorb_mute";
 
@@ -40,6 +44,8 @@ extern const uint8_t upstep_pcm_end[] asm("_binary_upstep_pcm_end");
 // Keep the shared state and the latest cue in the same order across both controls.
 static SemaphoreHandle_t mute_lock;
 static QueueHandle_t cue_requests;
+static atomic_bool waiting_for_host;
+static bool notification_pending;
 
 void mic_mute_init(void)
 {
@@ -48,11 +54,12 @@ void mic_mute_init(void)
     static uint8_t request_storage[sizeof(cue_request_t)];
     mute_lock = xSemaphoreCreateMutexStatic(&lock_storage);
     cue_requests = xQueueCreateStatic(1, sizeof(cue_request_t), request_storage, &queue_storage);
+    mic_mute_wait_for_host();
 }
 
-static void set_muted_locked(bool muted)
+static void set_muted_locked(bool muted, bool play_cue)
 {
-    if (audio_capture_set_muted(muted)) {
+    if (audio_capture_set_muted(muted) && play_cue) {
         const cue_request_t request = {
             .cue = muted ? CUE_DOWNSTEP : CUE_UPSTEP,
             .play_at = esp_timer_get_time() + CUE_SETTLE_US,
@@ -64,24 +71,53 @@ static void set_muted_locked(bool muted)
 void mic_mute_set(bool muted)
 {
     xSemaphoreTake(mute_lock, portMAX_DELAY);
-    set_muted_locked(muted);
+    set_muted_locked(muted, !mic_mute_is_waiting());
+    atomic_store(&waiting_for_host, false);
     xSemaphoreGive(mute_lock);
 }
 
 void mic_mute_toggle(void)
 {
     xSemaphoreTake(mute_lock, portMAX_DELAY);
-    set_muted_locked(!audio_capture_is_muted());
+    if (tud_ready()) {
+        set_muted_locked(!audio_capture_is_muted(), true);
+        atomic_store(&waiting_for_host, false);
+        notification_pending = true;
+    }
     xSemaphoreGive(mute_lock);
 }
 
-void mic_mute_reset(void)
+void mic_mute_wait_for_host(void)
 {
     xSemaphoreTake(mute_lock, portMAX_DELAY);
-    audio_capture_reset_mute();
+    audio_capture_reset_muted();
+    atomic_store(&waiting_for_host, true);
+    notification_pending = false;
     const cue_request_t request = { .cue = CUE_STOP };
     xQueueOverwrite(cue_requests, &request);
     xSemaphoreGive(mute_lock);
+}
+
+bool mic_mute_is_waiting(void)
+{
+    return atomic_load(&waiting_for_host);
+}
+
+void mic_mute_notify_host(void)
+{
+#if CFG_TUD_AUDIO_ENABLE_INTERRUPT_EP
+    // Master-channel CUR tells the host to reread the Feature Unit's mute controls.
+    const audio_interrupt_data_t notification = {
+        .bAttribute = AUDIO_CS_REQ_CUR,
+        .wValue_cs = AUDIO_FU_CTRL_MUTE,
+        .wIndex_entity_id = UAC2_ENTITY_MIC_FEATURE_TERMINAL,
+    };
+    xSemaphoreTake(mute_lock, portMAX_DELAY);
+    if (notification_pending && tud_ready() && tud_audio_int_write(&notification)) {
+        notification_pending = false;
+    }
+    xSemaphoreGive(mute_lock);
+#endif
 }
 
 static esp_codec_dev_handle_t open_speaker(esp_codec_dev_sample_info_t *format)

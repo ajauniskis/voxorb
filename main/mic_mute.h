@@ -10,4 +10,6 @@ void mic_mute_init(void);
 void mic_mute_start_speaker(esp_codec_dev_sample_info_t *format);
 void mic_mute_set(bool muted);
 void mic_mute_toggle(void);
-void mic_mute_reset(void);
+void mic_mute_wait_for_host(void);
+bool mic_mute_is_waiting(void);
+void mic_mute_notify_host(void);

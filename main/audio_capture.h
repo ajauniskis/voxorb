@@ -38,6 +38,6 @@ void audio_capture_set_usb_interface_active(bool active, int64_t now_us);
 audio_capture_meter_t audio_capture_meter(int64_t now_us);
 // Returns whether the effective state changed.
 bool audio_capture_set_muted(bool muted);
-void audio_capture_reset_mute(void);
+void audio_capture_reset_muted(void);
 bool audio_capture_is_muted(void);
 audio_capture_stats_t audio_capture_stats(void);
