@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Capture or tap the VoxOrb development UI over its USB CDC port."""
+"""Capture or tap the VoxOrb development UI, or read its battery status over USB CDC."""
 
 import argparse
 from pathlib import Path
+import re
 import struct
 import zlib
 
@@ -21,7 +22,12 @@ def exchange(port, command):
     header = port.read_until(size=64)
     if header.startswith(b"ERROR ") and header.endswith(b"\n"):
         raise ValueError(header[6:-1].decode("ascii", errors="replace"))
-    if command != b"screen" and header == b"OK\n":
+    if command == b"battery":
+        match = re.fullmatch(rb"BATTERY (absent|unavailable|(?:100|[1-9]?[0-9]) (?:charging|idle))\n", header)
+        if not match:
+            raise ValueError("Invalid VoxOrb battery reply")
+        return match[1].decode("ascii")
+    if command.startswith(b"tap ") and header == b"OK\n":
         return None
     if command != b"screen" or header != SCREEN_HEADER:
         raise ValueError("Invalid VoxOrb reply header")
@@ -55,12 +61,13 @@ def main():
     parser.add_argument("--port", required=True, help="VoxOrb CDC device, e.g. /dev/ttyACM0")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("screen").add_argument("output", type=Path)
+    commands.add_parser("battery", help="read the current battery telemetry")
     tap = commands.add_parser("tap")
     tap.add_argument("x", type=int)
     tap.add_argument("y", type=int)
     args = parser.parse_args()
 
-    command = b"screen"
+    command = args.action.encode("ascii")
     if args.action == "tap":
         if not (0 <= args.x < WIDTH and 0 <= args.y < HEIGHT):
             parser.error(f"tap coordinates must be within {WIDTH} × {HEIGHT}")
@@ -73,9 +80,11 @@ def main():
 
     try:
         with serial.Serial(args.port, 115200, timeout=20, write_timeout=2, exclusive=True) as port:
-            pixels = exchange(port, command)
-        if pixels is not None:
-            args.output.write_bytes(encode_png(pixels))
+            response = exchange(port, command)
+        if args.action == "screen":
+            args.output.write_bytes(encode_png(response))
+        elif args.action == "battery":
+            print(response)
     except (OSError, ValueError) as error:
         parser.exit(1, f"voxorb: {error}\n")
 
