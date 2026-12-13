@@ -1,7 +1,6 @@
 #include "ui.h"
 
 #include <math.h>
-#include <stdatomic.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -19,54 +18,33 @@
 
 static const char *TAG = "voxorb_ui";
 
-// The host pulls audio every 10 ms while streaming, so 500 ms without a pull means it stopped.
-#define STREAM_TIMEOUT_US (500 * 1000)
 #define NO_HOST_DURATION_US (3 * 1000 * 1000)
 #define METER_WINDOW_US (100 * 1000)
 #define METER_WIDTH 186
 #define COLOR_IDLE 0xA4ADA8
 #define COLOR_STREAMING 0x55E994
 #define COLOR_MUTED 0xFF666D
-#define COLOR_LABEL 0xF3F5F4
 #define COLOR_BATTERY_CASE 0x101311
 #define COLOR_BATTERY_FILL 0x626C67
 #define COLOR_METER_TRACK 0x262E29
 
-static _Atomic int64_t s_last_pull_us;
+static const lv_point_t battery_text_offsets[] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {0, 0}};
 static lv_obj_t *s_main_screen;
 static lv_obj_t *s_mic_capsule;
 static lv_obj_t *s_mic_cradle;
 static lv_obj_t *s_mic_stem;
 static lv_obj_t *s_mic_base;
 static lv_obj_t *s_mic_slash;
-static lv_obj_t *s_mute_label;
 static lv_obj_t *s_meter;
 static lv_obj_t *s_battery_fill;
 static lv_obj_t *s_battery_slash;
 static lv_obj_t *s_battery_bolt;
-static lv_obj_t *s_battery_numbers[5];
+static lv_obj_t *s_battery_numbers[sizeof(battery_text_offsets) / sizeof(battery_text_offsets[0])];
 static lv_obj_t *s_no_host;
 static int64_t s_no_host_until_us;
 static int64_t s_meter_due_us;
-static unsigned s_peak_revision;
-
-void ui_reset_mic_stream(void)
-{
-    atomic_store_explicit(&s_last_pull_us, 0, memory_order_relaxed);
-}
-
-void ui_note_mic_pull(void)
-{
-    if (!tud_ready()) {
-        return;
-    }
-    const int64_t now = esp_timer_get_time();
-    const int64_t previous = atomic_load_explicit(&s_last_pull_us, memory_order_relaxed);
-    if (!previous || now - previous >= STREAM_TIMEOUT_US) {
-        audio_capture_reset_peak();
-    }
-    atomic_store_explicit(&s_last_pull_us, now, memory_order_relaxed);
-}
+static unsigned s_peak_generation;
+static unsigned s_displayed_window;
 
 static void update_mic(bool muted, bool streaming)
 {
@@ -79,34 +57,27 @@ static void update_mic(bool muted, bool streaming)
         lv_obj_set_style_bg_color(s_mic_stem, color, 0);
         lv_obj_set_style_bg_color(s_mic_base, color, 0);
         lv_obj_set_hidden(s_mic_slash, !muted);
-        lv_label_set_text_static(s_mute_label, muted ? "Muted" : "Unmuted");
         last_color = state_color;
     }
 }
 
-static void update_meter(bool enabled, int64_t now)
+static void update_meter(bool enabled, int64_t now, audio_capture_meter_t meter)
 {
-    const unsigned revision = audio_capture_peak_revision();
-    if (!enabled || revision != s_peak_revision) {
+    if (!enabled || meter.peak_generation != s_peak_generation) {
         lv_bar_set_value(s_meter, 0, LV_ANIM_OFF);
-        s_meter_due_us = 0;
-        s_peak_revision = revision;
+        s_peak_generation = meter.peak_generation;
+        s_displayed_window = 0;
     }
-    if (!enabled) {
+    if (!enabled || now < s_meter_due_us || meter.completed_windows == s_displayed_window) {
         return;
     }
-    if (!s_meter_due_us) {
-        s_meter_due_us = now + METER_WINDOW_US;
-    } else if (now >= s_meter_due_us) {
-        const unsigned peak = audio_capture_take_peak();
-        // A peak of 130 is just below -48 dBFS for signed 16-bit PCM.
-        const int width = peak <= 130 ? 0 :
-            (int)ceilf(METER_WIDTH * (1.0f + 20.0f / 48.0f * log10f(peak / 32768.0f)));
-        if (audio_capture_peak_revision() == revision) {
-            lv_bar_set_value(s_meter, width, LV_ANIM_OFF);
-        }
-        s_meter_due_us = now + METER_WINDOW_US;
-    }
+
+    // A peak of 130 is just below -48 dBFS for signed 16-bit PCM.
+    const int width = meter.peak <= 130 ? 0 :
+        (int)ceilf(METER_WIDTH * (1.0f + 20.0f / 48.0f * log10f(meter.peak / 32768.0f)));
+    lv_bar_set_value(s_meter, width, LV_ANIM_OFF);
+    s_displayed_window = meter.completed_windows;
+    s_meter_due_us = now + METER_WINDOW_US;
 }
 
 static void update_battery(void)
@@ -140,16 +111,15 @@ static void update_screen(void)
     // A bus reset clears TinyUSB's mounted state without an unmount callback.
     const bool host_active = tud_ready();
     const int64_t now = esp_timer_get_time();
-    const int64_t last_pull = atomic_load_explicit(&s_last_pull_us, memory_order_relaxed);
-    const bool streaming = host_active && last_pull && now - last_pull < STREAM_TIMEOUT_US;
-    const bool muted = audio_capture_is_muted();
+    const audio_capture_meter_t meter = audio_capture_meter(now);
+    const bool streaming = host_active && meter.streaming;
     if (host_active) {
         s_no_host_until_us = 0;
     }
     lv_obj_set_hidden(s_main_screen, !host_active);
     lv_obj_set_hidden(s_no_host, host_active || now >= s_no_host_until_us);
-    update_mic(muted, streaming);
-    update_meter(streaming && !muted, now);
+    update_mic(meter.muted, streaming);
+    update_meter(streaming && !meter.muted, now, meter);
     update_battery();
 }
 
@@ -345,12 +315,6 @@ static void create_mic_button(lv_obj_t *screen)
 
     s_mic_slash = rotate_icon_rect(button, 105, 13, 0, -34, 450, lv_color_black());
     rotate_icon_rect(s_mic_slash, 105, 8, 0, 2, 0, lv_color_hex(COLOR_MUTED));
-
-    s_mute_label = lv_label_create(button);
-    lv_obj_set_clickable(s_mute_label, false);
-    lv_obj_set_style_text_color(s_mute_label, lv_color_hex(COLOR_LABEL), 0);
-    lv_obj_set_style_text_font(s_mute_label, &lv_font_montserrat_40, 0);
-    lv_obj_align(s_mute_label, LV_ALIGN_CENTER, 0, 52);
 }
 
 static void create_battery(lv_obj_t *screen)
@@ -367,13 +331,13 @@ static void create_battery(lv_obj_t *screen)
     s_battery_fill = create_bar(gauge, 50, 23, 3, background, fill);
     lv_obj_center(s_battery_fill);
     // Outline the number so it stays legible when the charging fill passes behind it.
-    static const lv_point_t text_offsets[] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {0, 0}};
-    for (size_t i = 0; i < sizeof(text_offsets) / sizeof(text_offsets[0]); ++i) {
+    for (size_t i = 0; i < sizeof(s_battery_numbers) / sizeof(s_battery_numbers[0]); ++i) {
+        const lv_point_t offset = battery_text_offsets[i];
         lv_obj_t *label = lv_label_create(gauge);
         lv_obj_set_clickable(label, false);
-        lv_obj_set_style_text_color(label, i == 4 ? lv_color_white() : background, 0);
+        lv_obj_set_style_text_color(label, offset.x == 0 && offset.y == 0 ? lv_color_white() : background, 0);
         lv_obj_set_style_text_font(label, &lv_font_montserrat_18, 0);
-        lv_obj_align(label, LV_ALIGN_CENTER, text_offsets[i].x, text_offsets[i].y);
+        lv_obj_align(label, LV_ALIGN_CENTER, offset.x, offset.y);
         s_battery_numbers[i] = label;
     }
 

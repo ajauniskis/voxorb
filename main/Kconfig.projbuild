@@ -5,7 +5,6 @@ menu "VoxOrb"
         default y
         select LV_FONT_MONTSERRAT_18
         select LV_FONT_MONTSERRAT_28
-        select LV_FONT_MONTSERRAT_40
 
     config VOXORB_USB_CDC_LOG
         bool "USB CDC log and screen debug port"

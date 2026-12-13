@@ -171,7 +171,7 @@ still requires the board.
 
 ### Screen indicator
 
-The AMOLED shows the microphone screen while USB is mounted and awake. Tap the icon or its label to mute or unmute VoxOrb. A crossed-out red icon indicates mute, a green icon indicates unmuted streaming, and a gray icon indicates unmuted idle. The level bar shows the peak of the final USB samples over 100 ms on a fixed −48 to 0 dBFS scale. It empties during mute and when USB stops pulling audio for 500 ms. The top gauge shows battery charge, with green fill and a lightning bolt while charging. A crossed-out gauge indicates no battery, and `?` indicates unavailable telemetry.
+The AMOLED shows the microphone screen while USB is mounted and awake. Tap the microphone icon to mute or unmute VoxOrb. A crossed-out red icon indicates mute, a green icon indicates unmuted streaming, and a gray icon indicates unmuted idle. The level bar shows the peak of the final USB samples over 100 ms on a fixed −48 to 0 dBFS scale. It empties during mute and when USB stops pulling audio for 500 ms. The top gauge shows battery charge, with green fill and a lightning bolt while charging. A crossed-out gauge indicates no battery, and `?` indicates unavailable telemetry.
 
 The AMOLED is dark while USB is inactive. A local tap shows a USB plug and **No host** for three seconds from the latest tap and leaves a suspended host asleep. The microphone icon returns as soon as the USB connection is active again.
 
