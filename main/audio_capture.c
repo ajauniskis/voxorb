@@ -3,6 +3,15 @@
 #include <stdatomic.h>
 #include <string.h>
 
+#ifdef ESP_PLATFORM
+#include "freertos/FreeRTOS.h"
+#endif
+
+enum {
+    METER_WINDOW_FRAMES = AUDIO_CAPTURE_SAMPLE_RATE / 10,
+    STREAM_TIMEOUT_US = 500 * 1000,
+};
+
 _Static_assert((AUDIO_CAPTURE_CAPACITY & (AUDIO_CAPTURE_CAPACITY - 1)) == 0,
                "Capture capacity must be a power of two");
 _Static_assert(sizeof(audio_capture_frame_t) == 4, "Expected packed stereo PCM");
@@ -14,16 +23,39 @@ static atomic_uint underrun_frames;
 static atomic_uint overrun_frames;
 static atomic_uint read_failures;
 static atomic_bool muted;
+static bool usb_host_active;
+static bool usb_interface_active;
+static int64_t usb_state_changed_us;
+static int64_t last_pull_us;
+static unsigned peak_window_frames;
+static unsigned peak_window;
+static unsigned completed_peak;
+static unsigned completed_windows;
+static unsigned peak_generation;
+
+#ifdef ESP_PLATFORM
+// The USB task can preempt capture and UI on the same core.
+static portMUX_TYPE capture_lock = portMUX_INITIALIZER_UNLOCKED;
+#else
 static atomic_flag capture_lock = ATOMIC_FLAG_INIT;
+#endif
 
 static void capture_lock_acquire(void)
 {
+#ifdef ESP_PLATFORM
+    portENTER_CRITICAL(&capture_lock);
+#else
     while (atomic_flag_test_and_set_explicit(&capture_lock, memory_order_acquire)) {}
+#endif
 }
 
 static void capture_lock_release(void)
 {
+#ifdef ESP_PLATFORM
+    portEXIT_CRITICAL(&capture_lock);
+#else
     atomic_flag_clear_explicit(&capture_lock, memory_order_release);
+#endif
 }
 
 bool audio_capture_is_muted(void)
@@ -31,11 +63,63 @@ bool audio_capture_is_muted(void)
     return atomic_load_explicit(&muted, memory_order_acquire);
 }
 
+static void reset_meter(void)
+{
+    peak_window_frames = 0;
+    peak_window = 0;
+    completed_peak = 0;
+    completed_windows = 0;
+    ++peak_generation;
+}
+
+static bool is_streaming(int64_t now_us)
+{
+    return last_pull_us && now_us - last_pull_us < STREAM_TIMEOUT_US;
+}
+
+void audio_capture_set_usb_host_active(bool active, int64_t now_us)
+{
+    capture_lock_acquire();
+    usb_host_active = active;
+    usb_state_changed_us = now_us;
+    last_pull_us = 0;
+    reset_meter();
+    capture_lock_release();
+}
+
+void audio_capture_set_usb_interface_active(bool active, int64_t now_us)
+{
+    capture_lock_acquire();
+    usb_interface_active = active;
+    usb_state_changed_us = now_us;
+    if (active) {
+        last_pull_us = 0;
+        reset_meter();
+    }
+    capture_lock_release();
+}
+
+audio_capture_meter_t audio_capture_meter(int64_t now_us)
+{
+    capture_lock_acquire();
+    const bool streaming = is_streaming(now_us);
+    const audio_capture_meter_t meter = {
+        .muted = audio_capture_is_muted(),
+        .streaming = streaming,
+        .peak = streaming ? completed_peak : 0,
+        .peak_generation = peak_generation,
+        .completed_windows = streaming ? completed_windows : 0,
+    };
+    capture_lock_release();
+    return meter;
+}
+
 static bool set_muted(bool value, bool discard_pending)
 {
     capture_lock_acquire();
     const bool changed = audio_capture_is_muted() != value;
     if (changed || discard_pending) {
+        reset_meter();
         atomic_store_explicit(&muted, value, memory_order_release);
         atomic_store_explicit(&read_position,
                               atomic_load_explicit(&write_position, memory_order_acquire),
@@ -103,9 +187,18 @@ size_t audio_capture_read(audio_capture_frame_t *frames, size_t count)
     return copied;
 }
 
-size_t audio_capture_read_mono(int16_t *samples, size_t count)
+size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
 {
     capture_lock_acquire();
+    // Polls that straddle a lifecycle change belong to the previous USB state.
+    const bool current_pull = usb_host_active && usb_interface_active &&
+                              pull_us > usb_state_changed_us && count;
+    if (current_pull) {
+        if (!is_streaming(pull_us)) {
+            reset_meter();
+        }
+        last_pull_us = pull_us;
+    }
     if (audio_capture_is_muted()) {
         memset(samples, 0, count * sizeof(*samples));
         capture_lock_release();
@@ -120,6 +213,19 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count)
             ++copied;
         } else {
             samples[i] = 0;
+        }
+        if (current_pull) {
+            const int sample = samples[i];
+            const unsigned magnitude = sample < 0 ? -sample : sample;
+            if (magnitude > peak_window) {
+                peak_window = magnitude;
+            }
+            if (++peak_window_frames == METER_WINDOW_FRAMES) {
+                completed_peak = peak_window;
+                ++completed_windows;
+                peak_window = 0;
+                peak_window_frames = 0;
+            }
         }
     }
     capture_lock_release();

@@ -4,6 +4,7 @@
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mic_mute.h"
@@ -32,21 +33,40 @@ static uint32_t usb_mic_get_mute(void *ctx)
 
 void tud_mount_cb(void)
 {
+    audio_capture_set_usb_interface_active(false, esp_timer_get_time());
     mic_mute_reset();
+    audio_capture_set_usb_host_active(true, esp_timer_get_time());
     usb_update_bus_changed();
 }
 
 void tud_umount_cb(void)
 {
+    audio_capture_set_usb_host_active(false, esp_timer_get_time());
+    audio_capture_set_usb_interface_active(false, esp_timer_get_time());
     usb_update_bus_changed();
+}
+
+void tud_suspend_cb(bool remote_wakeup_en)
+{
+    (void)remote_wakeup_en;
+    audio_capture_set_usb_host_active(false, esp_timer_get_time());
+}
+
+void tud_resume_cb(void)
+{
+    audio_capture_set_usb_host_active(true, esp_timer_get_time());
+}
+
+void voxorb_usb_mic_interface_changed(bool active)
+{
+    audio_capture_set_usb_interface_active(active, esp_timer_get_time());
 }
 
 static esp_err_t usb_mic_input(uint8_t *buf, size_t len, size_t *bytes_read, void *ctx)
 {
     (void)ctx;
-    audio_capture_read_mono((int16_t *)buf, len / sizeof(int16_t));
+    audio_capture_read_mono((int16_t *)buf, len / sizeof(int16_t), esp_timer_get_time());
     *bytes_read = len;
-    ui_note_mic_pull();
     return ESP_OK;
 }
 
