@@ -1,0 +1,18 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+enum {
+    BATTERY_UNKNOWN = -2,
+    BATTERY_ABSENT = -1,
+};
+
+typedef struct {
+    int8_t percent;
+    bool charging;
+} battery_status_t;
+
+// Starts the background reads on the board's shared I2C bus.
+void battery_start(void);
+battery_status_t battery_status(void);

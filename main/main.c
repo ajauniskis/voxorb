@@ -32,21 +32,29 @@ static uint32_t usb_mic_get_mute(void *ctx)
 
 void tud_mount_cb(void)
 {
+    ui_reset_mic_stream();
     mic_mute_reset();
     usb_update_bus_changed();
 }
 
 void tud_umount_cb(void)
 {
+    ui_reset_mic_stream();
     usb_update_bus_changed();
+}
+
+void tud_suspend_cb(bool remote_wakeup_en)
+{
+    (void)remote_wakeup_en;
+    ui_reset_mic_stream();
 }
 
 static esp_err_t usb_mic_input(uint8_t *buf, size_t len, size_t *bytes_read, void *ctx)
 {
     (void)ctx;
+    ui_note_mic_pull();
     audio_capture_read_mono((int16_t *)buf, len / sizeof(int16_t));
     *bytes_read = len;
-    ui_note_mic_pull();
     return ESP_OK;
 }
 

@@ -14,6 +14,8 @@ static atomic_uint underrun_frames;
 static atomic_uint overrun_frames;
 static atomic_uint read_failures;
 static atomic_bool muted;
+static atomic_uint output_peak;
+static atomic_uint peak_revision;
 static atomic_flag capture_lock = ATOMIC_FLAG_INIT;
 
 static void capture_lock_acquire(void)
@@ -31,11 +33,28 @@ bool audio_capture_is_muted(void)
     return atomic_load_explicit(&muted, memory_order_acquire);
 }
 
+void audio_capture_reset_peak(void)
+{
+    atomic_store_explicit(&output_peak, 0, memory_order_relaxed);
+    atomic_fetch_add_explicit(&peak_revision, 1, memory_order_release);
+}
+
+unsigned audio_capture_peak_revision(void)
+{
+    return atomic_load_explicit(&peak_revision, memory_order_acquire);
+}
+
+unsigned audio_capture_take_peak(void)
+{
+    return atomic_exchange_explicit(&output_peak, 0, memory_order_relaxed);
+}
+
 static bool set_muted(bool value, bool discard_pending)
 {
     capture_lock_acquire();
     const bool changed = audio_capture_is_muted() != value;
     if (changed || discard_pending) {
+        audio_capture_reset_peak();
         atomic_store_explicit(&muted, value, memory_order_release);
         atomic_store_explicit(&read_position,
                               atomic_load_explicit(&write_position, memory_order_acquire),
@@ -112,16 +131,26 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count)
         return 0;
     }
     size_t copied = 0;
+    unsigned peak = 0;
     for (size_t i = 0; i < count; ++i) {
         audio_capture_frame_t frame;
         if (audio_capture_read_unlocked(&frame, 1) == 1) {
             const int32_t boosted = (((int32_t)frame.pcm[0] + frame.pcm[1]) / 2) * 4;
             samples[i] = boosted > INT16_MAX ? INT16_MAX : boosted < INT16_MIN ? INT16_MIN : boosted;
+            const int sample = samples[i];
+            const unsigned magnitude = sample < 0 ? -sample : sample;
+            if (magnitude > peak) {
+                peak = magnitude;
+            }
             ++copied;
         } else {
             samples[i] = 0;
         }
     }
+    unsigned previous_peak = atomic_load_explicit(&output_peak, memory_order_relaxed);
+    while (peak > previous_peak &&
+           !atomic_compare_exchange_weak_explicit(&output_peak, &previous_peak, peak,
+                                                  memory_order_relaxed, memory_order_relaxed)) {}
     capture_lock_release();
     return copied;
 }
