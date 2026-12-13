@@ -35,6 +35,7 @@ static lv_obj_t *s_mic_cradle;
 static lv_obj_t *s_mic_stem;
 static lv_obj_t *s_mic_base;
 static lv_obj_t *s_mic_slash;
+static lv_obj_t *s_waiting_for_host;
 static lv_obj_t *s_meter;
 static lv_obj_t *s_battery_fill;
 static lv_obj_t *s_battery_slash;
@@ -118,6 +119,7 @@ static void update_screen(void)
     }
     lv_obj_set_hidden(s_main_screen, !host_active);
     lv_obj_set_hidden(s_no_host, host_active || now >= s_no_host_until_us);
+    lv_obj_set_hidden(s_waiting_for_host, !mic_mute_is_waiting());
     update_mic(meter.muted, streaming);
     update_meter(streaming && !meter.muted, now, meter);
     update_battery();
@@ -135,6 +137,7 @@ static void light_first_frame(lv_event_t *event)
 static void refresh_screen(lv_timer_t *timer)
 {
     (void)timer;
+    mic_mute_notify_host();
     update_screen();
 }
 
@@ -207,9 +210,7 @@ bool ui_debug_snapshot(lv_draw_buf_t *image)
 static void mute_button_event(lv_event_t *event)
 {
     (void)event;
-    if (tud_ready()) {
-        mic_mute_toggle();
-    }
+    mic_mute_toggle();
 }
 
 static void no_host_tap_event(lv_event_t *event)
@@ -375,6 +376,11 @@ void ui_start(void)
     lv_obj_set_size(s_main_screen, LV_PCT(100), LV_PCT(100));
     create_battery(s_main_screen);
     create_mic_button(s_main_screen);
+    s_waiting_for_host = lv_label_create(s_main_screen);
+    lv_label_set_text_static(s_waiting_for_host, "Waiting for host mute");
+    lv_obj_set_style_text_color(s_waiting_for_host, lv_color_hex(COLOR_IDLE), 0);
+    lv_obj_set_style_text_font(s_waiting_for_host, &lv_font_montserrat_18, 0);
+    lv_obj_align(s_waiting_for_host, LV_ALIGN_TOP_MID, 0, 332);
     s_meter = create_bar(s_main_screen, METER_WIDTH, 8, LV_RADIUS_CIRCLE,
                          lv_color_hex(COLOR_METER_TRACK), lv_color_hex(COLOR_STREAMING));
     lv_bar_set_range(s_meter, 0, METER_WIDTH);

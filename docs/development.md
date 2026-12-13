@@ -115,6 +115,17 @@ The firmware enumerates as a USB Audio Class device through `espressif/usb_devic
 
 The microphone callback streams the averaged mono output of both ES7210 channels. The descriptor has no feedback endpoint, so the host can't adjust its rate to the board clock. Drift handling is still open.
 
+Use the **VoxOrb** input's microphone mute in Linux sound settings. A host USB Audio mute write changes the touchscreen and silences the capture stream. The touchscreen sends a USB Audio control-change notification so the host can reread the mute state. This notification is available with the CDC diagnostic port disabled. The ESP32-S3 has no spare IN endpoint when CDC and the updater are both active.
+
+To test two-way sync on an unsigned development unit, build with CDC disabled. Use a fresh SDK config so saved build settings do not override the defaults.
+
+```bash
+mute_build=$(mktemp -d)
+printf '%s\n' '# CONFIG_VOXORB_USB_CDC_LOG is not set' > "$mute_build/no-cdc.defaults"
+idf.py -B "$mute_build" -D SDKCONFIG="$mute_build/sdkconfig" \
+  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults;$mute_build/no-cdc.defaults" build
+```
+
 Every build logs to UART0 at 115200 8N1. The V1.0 schematic puts the UART0 signals on test pads, not a header: `TP6` is U0TXD (GPIO43) and `TP5` is U0RXD (GPIO44). Next to them are `GND` and `VCC3V3` pads. Connect a 3.3 V USB-UART adapter with its RX to `TP6`, its TX to `TP5`, and GND to GND. Don't connect the 5 V pad. Confirm these pads on the rev1.1 board before relying on them. TinyUSB owns the USB-Serial/JTAG port, so it has no log console. Use the [flash and recovery skill](../.agents/skills/flash-recovery/SKILL.md).
 
 Check enumeration and a short recording on Linux:
@@ -206,6 +217,8 @@ that previously buffered samples are discarded on mute.
 ### Screen indicator
 
 The AMOLED shows the microphone screen while USB is mounted and awake. Tap the microphone icon to mute or unmute VoxOrb. A crossed-out red icon indicates mute, a green icon indicates unmuted streaming, and a gray icon indicates unmuted idle. The level bar shows the peak of the final USB samples over 100 ms on a fixed −48 to 0 dBFS scale. It empties during mute and when USB stops pulling audio for 500 ms. The top gauge shows battery charge, with green fill and a lightning bolt while charging. A crossed-out gauge indicates no battery, and `?` indicates unavailable telemetry.
+
+After boot or USB reconnection, VoxOrb sends silence and shows **Waiting for host mute** until the host writes its mute state. The first host write applies without a cue. In the Omarchy hardware check, WirePlumber restored an unmuted input by writing to VoxOrb. When the saved input was already muted, WirePlumber left it muted without a write, so VoxOrb stayed silent on the waiting screen. Tap the microphone icon to unmute from that screen. USB suspend and resume keep the current mute state while the connection remains configured.
 
 The AMOLED is dark while USB is inactive. A local tap shows a USB plug and **No host** for three seconds from the latest tap and leaves a suspended host asleep. The microphone icon returns as soon as the USB connection is active again.
 

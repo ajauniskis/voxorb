@@ -13,5 +13,6 @@ menu "VoxOrb"
         help
             Dev builds only. Adds a CDC serial port and copies log lines to it, in addition to UART0.
             Also accepts screen capture and virtual tap commands. The shipped build leaves the CDC port out.
+            This port uses the IN endpoint needed for touchscreen mute notifications to the host.
 
 endmenu

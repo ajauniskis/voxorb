@@ -70,3 +70,49 @@ if(NOT source_text MATCHES "extern void voxorb_usb_mic_interface_changed" OR
     message(FATAL_ERROR "Unsupported usb_device_uac microphone interface callbacks")
 endif()
 file(WRITE "${source}" "${source_text}")
+
+set(descriptors "${UAC_COMPONENT_DIR}/tusb_uac/uac_descriptors.h")
+file(READ "${descriptors}" descriptor_text)
+if(NOT descriptor_text MATCHES "VOXORB_AUDIO_STATUS_DESC")
+    set(old "#if MIC_CHANNEL_NUM\n#define TUD_AUDIO_MIC_DESCRIPTOR")
+    set(new [=[
+#if defined(VOXORB_AUDIO_STATUS_EP)
+#define VOXORB_AUDIO_STATUS_COUNT 1
+#define VOXORB_AUDIO_STATUS_LEN TUD_AUDIO_DESC_STD_AC_INT_EP_LEN
+#define VOXORB_AUDIO_STATUS_DESC TUD_AUDIO_DESC_STD_AC_INT_EP(VOXORB_AUDIO_STATUS_EP, 8),
+#else
+#define VOXORB_AUDIO_STATUS_COUNT 0
+#define VOXORB_AUDIO_STATUS_LEN 0
+#define VOXORB_AUDIO_STATUS_DESC
+#endif
+
+#if MIC_CHANNEL_NUM
+#define TUD_AUDIO_MIC_DESCRIPTOR]=])
+    string(REPLACE "${old}" "${new}" descriptor_text "${descriptor_text}")
+    string(REPLACE [=[/*_nEPs*/ 0x00, /*_stridx*/ _stridx),\
+    /* Class-Specific AC Interface Header Descriptor(4.7.2) */\
+    TUD_AUDIO_DESC_CS_AC(/*_bcdADC*/ 0x0200, /*_category*/ AUDIO_FUNC_MICROPHONE]=]
+        [=[/*_nEPs*/ VOXORB_AUDIO_STATUS_COUNT, /*_stridx*/ _stridx),\
+    /* Class-Specific AC Interface Header Descriptor(4.7.2) */\
+    TUD_AUDIO_DESC_CS_AC(/*_bcdADC*/ 0x0200, /*_category*/ AUDIO_FUNC_MICROPHONE]=]
+        descriptor_text "${descriptor_text}")
+    string(REPLACE [=[/*_stridx*/ 0x00, MIC_CTRL),\
+    /* Standard AS Interface Descriptor(4.9.1) */\]=]
+        [=[/*_stridx*/ 0x00, MIC_CTRL),\
+    VOXORB_AUDIO_STATUS_DESC\
+    /* Standard AS Interface Descriptor(4.9.1) */\]=]
+        descriptor_text "${descriptor_text}")
+    string(REPLACE [=[+ TUD_AUDIO_DESC_CS_AC_TOTAL_LEN\
+    /* Interface 1, Alternate 0 */\]=]
+        [=[+ TUD_AUDIO_DESC_CS_AC_TOTAL_LEN\
+    + VOXORB_AUDIO_STATUS_LEN\
+    /* Interface 1, Alternate 0 */\]=]
+        descriptor_text "${descriptor_text}")
+endif()
+string(FIND "${descriptor_text}" "/*_nEPs*/ VOXORB_AUDIO_STATUS_COUNT" status_count_pos)
+string(FIND "${descriptor_text}" "+ VOXORB_AUDIO_STATUS_LEN" status_length_pos)
+string(FIND "${descriptor_text}" "    VOXORB_AUDIO_STATUS_DESC" status_descriptor_pos)
+if(status_count_pos LESS 0 OR status_length_pos LESS 0 OR status_descriptor_pos LESS 0)
+    message(FATAL_ERROR "Unsupported usb_device_uac microphone descriptors")
+endif()
+file(WRITE "${descriptors}" "${descriptor_text}")

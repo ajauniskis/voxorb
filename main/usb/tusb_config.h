@@ -10,6 +10,13 @@ extern "C" {
 #endif
 
 #include "sdkconfig.h"
+
+// The ESP32-S3 has four non-control IN endpoints. CDC uses two of them.
+#if !CONFIG_VOXORB_USB_CDC_LOG
+#define CFG_TUD_AUDIO_ENABLE_INTERRUPT_EP 1
+// Reuse CDC's notification address. TinyUSB maps ESP32-S3 IN endpoint n to FIFO n (0–4).
+#define VOXORB_AUDIO_STATUS_EP 0x82
+#endif
 #include "tusb_config_uac.h" // From usb_device_uac: audio class settings and descriptor macros.
 
 #define CFG_TUSB_RHPORT0_MODE OPT_MODE_DEVICE | OPT_MODE_FULL_SPEED

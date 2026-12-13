@@ -134,9 +134,9 @@ bool audio_capture_set_muted(bool value)
     return set_muted(value, false);
 }
 
-void audio_capture_reset_mute(void)
+void audio_capture_reset_muted(void)
 {
-    set_muted(false, true);
+    set_muted(true, true);
 }
 
 void audio_capture_note_read_failure(void)
