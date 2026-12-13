@@ -126,7 +126,7 @@ idf.py -B "$mute_build" -D SDKCONFIG="$mute_build/sdkconfig" \
   -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults;$mute_build/no-cdc.defaults" build
 ```
 
-Every build logs to UART0 at 115200 8N1. The V1.0 schematic puts the UART0 signals on test pads, not a header: `TP6` is U0TXD (GPIO43) and `TP5` is U0RXD (GPIO44). Next to them are `GND` and `VCC3V3` pads. Connect a 3.3 V USB-UART adapter with its RX to `TP6`, its TX to `TP5`, and GND to GND. Don't connect the 5 V pad. Confirm these pads on the rev1.1 board before relying on them. TinyUSB owns the USB-Serial/JTAG port, so it has no log console. Flash the board with the BOOT-button ROM procedure in the [flash and recovery skill](../.agents/skills/flash-recovery/SKILL.md).
+Every build logs to UART0 at 115200 8N1. The V1.0 schematic puts the UART0 signals on test pads, not a header: `TP6` is U0TXD (GPIO43) and `TP5` is U0RXD (GPIO44). Next to them are `GND` and `VCC3V3` pads. Connect a 3.3 V USB-UART adapter with its RX to `TP6`, its TX to `TP5`, and GND to GND. Don't connect the 5 V pad. Confirm these pads on the rev1.1 board before relying on them. TinyUSB owns the USB-Serial/JTAG port, so it has no log console. Use the [flash and recovery skill](../.agents/skills/flash-recovery/SKILL.md).
 
 Check enumeration and a short recording on Linux:
 
@@ -179,6 +179,40 @@ Tap coordinates are LVGL pixels from the top left. The tool saves a 466 × 466 P
 from the active LVGL screen. CDC log output pauses during each framed reply.
 The capture shows LVGL output. Checking the AMOLED panel and physical touch
 still requires the board.
+
+Read current battery telemetry over the same dev serial connection.
+
+```bash
+python tools/voxorb_screen.py --port "$port" battery
+```
+
+The reply is `absent`, `unavailable`, or a percentage followed by `charging` or
+`idle`. This reads the latest background PMIC sample.
+
+### Guided ALSA board comparison
+
+Use a single USB-connected VoxOrb with dev firmware. Close other audio
+captures and serial monitors. Keep the same board position, default PipeWire
+playback output, and volume for both runs. Leave the microphone unmuted before
+starting each run. The script plays a 750 Hz test tone through that output and
+keeps recorded PCM in memory. Confirm that the speaker is audible at the board.
+
+```bash
+# With the baseline firmware running
+python tools/voxorb_capture.py baseline --port "$port" > baseline.json
+
+# With the candidate firmware running
+python tools/voxorb_capture.py candidate --port "$port" --baseline-report baseline.json > candidate.json
+```
+
+Set `port` to the dev CDC symlink for each run and check access again after
+updating. During the candidate run, follow the four physical tap cues printed
+in the terminal. The script performs the later ALSA mute changes itself.
+Both reports contain frame counts, exact-zero intervals of at least 10 ms,
+USB continuity, and deltas between the first and last in-stream counter
+samples. A failed check exits nonzero and includes the reason in the report.
+The script checks timing and continuity. Use the native capture test to check
+that previously buffered samples are discarded on mute.
 
 ### Screen indicator
 
