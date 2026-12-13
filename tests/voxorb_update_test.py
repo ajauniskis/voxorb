@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tools import voxorb_update
 
@@ -29,6 +29,46 @@ def voxorb_app():
 
 
 class VoxOrbUpdateTest(unittest.TestCase):
+    def test_short_usb_write_does_not_read_a_reply(self):
+        board = Mock()
+        board.write.return_value = 3
+        link = voxorb_update.UpdateLink(None, board)
+
+        with self.assertRaisesRegex(voxorb_update.UpdateError, "Incomplete USB write"):
+            link.request(voxorb_update.FINISH)
+        board.read.assert_not_called()
+
+    def test_invalid_usb_replies_are_rejected(self):
+        command = voxorb_update.FINISH
+        for reply, error in (
+            (b"\x04\x00\x00", "Incomplete USB response"),
+            (struct.pack("<BBH", voxorb_update.WRITE, 0, 0), "Unexpected USB response"),
+            (struct.pack("<BBH", command, 0, 1), "Unexpected USB response"),
+            (struct.pack("<BBH", command, 4, 0), "Image validation failed"),
+        ):
+            with self.subTest(reply=reply):
+                board = Mock()
+                board.write.return_value = 4
+                board.read.return_value = reply
+                with self.assertRaisesRegex(voxorb_update.UpdateError, error):
+                    voxorb_update.UpdateLink(None, board).request(command)
+
+    def test_upload_checks_size_and_downgrade_before_sending_image(self):
+        board = SimpleNamespace(serial_number="A123")
+        args = SimpleNamespace(serial="A123", allow_downgrade=False)
+        for slot_size, message in ((3, "cannot fit"), (4, "requires --allow-downgrade")):
+            with self.subTest(slot_size=slot_size):
+                link = Mock()
+                link.status.return_value = SimpleNamespace(
+                    slot_size=slot_size, requires_signature=True, version="2.0.0",
+                )
+                with (patch.object(voxorb_update, "select_board", return_value=board),
+                      patch.object(voxorb_update, "UpdateLink") as link_type):
+                    link_type.return_value.__enter__.return_value = link
+                    with self.assertRaisesRegex(voxorb_update.UpdateError, message):
+                        voxorb_update.upload_app(None, args, b"data", "1.0.0", bytes(32))
+                link.request.assert_not_called()
+
     def test_merged_boot_image_is_rejected_before_usb_access(self):
         image = bytearray(b"\xff" * 0x10200)
         image[0] = 0xE9
@@ -91,6 +131,7 @@ class VoxOrbUpdateTest(unittest.TestCase):
                 self.activated = activated
                 self.lose_ack = lose_ack
                 self.response = None
+                self.requests = []
 
             def get_active_configuration(self):
                 class Interface(list):
@@ -111,7 +152,11 @@ class VoxOrbUpdateTest(unittest.TestCase):
                 return response
 
             def write(self, endpoint, frame, timeout):
-                command = frame[0]
+                command, reserved, length = struct.unpack_from("<BBH", frame)
+                request = frame[4:]
+                if endpoint != 4 or reserved != 0 or length != len(request):
+                    raise AssertionError("Invalid USB request frame")
+                self.requests.append((command, request))
                 payload = self.status if command == 1 else b""
                 self.response = struct.pack("<BBH", command, 0, len(payload)) + payload
                 if command == 5:
@@ -132,7 +177,8 @@ class VoxOrbUpdateTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "app.bin"
-            path.write_bytes(voxorb_app())
+            image = bytes(voxorb_app()) + b"\x11" * 1024 + b"\x22" * 1024
+            path.write_bytes(image)
             args = [str(CLI), "upload", str(path), "--serial", "A123"]
             for name, initial, after, lose_ack, exit_code, message in (
                     ("confirmed", before, confirmed, False, 0, "Boot confirmed"),
@@ -149,7 +195,8 @@ class VoxOrbUpdateTest(unittest.TestCase):
                         self.assertIn("Image accepted", output.getvalue())
                         boards[:] = [Board(after, self.fail)] if after is not None else []
 
-                    boards.append(Board(initial, activate, lose_ack))
+                    initial_board = Board(initial, activate, lose_ack)
+                    boards.append(initial_board)
                     core = SimpleNamespace(find=lambda **kwargs: boards, NoBackendError=ImportError,
                                            USBError=OSError, USBTimeoutError=USBTimeout)
                     util = SimpleNamespace(claim_interface=lambda board, number: claimed.append(number),
@@ -167,6 +214,11 @@ class VoxOrbUpdateTest(unittest.TestCase):
                     self.assertIn(message, output.getvalue())
                     self.assertTrue(claimed)
                     self.assertEqual(set(claimed), {4})
+                    self.assertEqual(initial_board.requests, [
+                        (1, b""), (2, struct.pack("<I", len(image))),
+                        (3, image[:1024]), (3, image[1024:2048]), (3, image[2048:]),
+                        (4, b""), (5, b""),
+                    ])
 
 
 if __name__ == "__main__":
