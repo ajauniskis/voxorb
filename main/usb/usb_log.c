@@ -8,6 +8,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "tusb.h"
+#include "../battery.h"
 #include "../ui.h"
 
 #define FRAME_START "\0VOXORB1 "
@@ -86,6 +87,24 @@ static bool run_command(const char *command)
 {
     if (strcmp(command, "screen") == 0) {
         return send_screen();
+    }
+
+    if (strcmp(command, "battery") == 0) {
+        const battery_status_t status = battery_status();
+        if (status.percent == BATTERY_UNKNOWN) {
+            static const char unavailable[] = FRAME_START "BATTERY unavailable\n";
+            return send_bytes(unavailable, sizeof(unavailable) - 1);
+        }
+        if (status.percent == BATTERY_ABSENT) {
+            static const char absent[] = FRAME_START "BATTERY absent\n";
+            return send_bytes(absent, sizeof(absent) - 1);
+        }
+
+        char reply[40] = FRAME_START;
+        const size_t prefix = sizeof(FRAME_START) - 1;
+        const int n = snprintf(reply + prefix, sizeof(reply) - prefix, "BATTERY %d %s\n",
+                               status.percent, status.charging ? "charging" : "idle");
+        return n > 0 && (size_t)n < sizeof(reply) - prefix && send_bytes(reply, prefix + n);
     }
 
     char x[4], y[4], space[2], extra;

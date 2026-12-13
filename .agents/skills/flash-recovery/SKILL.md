@@ -1,6 +1,6 @@
 ---
 name: flash-recovery
-description: Flash VoxOrb firmware or recover the Waveshare ESP32-S3-Touch-AMOLED-1.75C through ROM download mode, especially when native USB is occupied by TinyUSB.
+description: Update VoxOrb over USB, provision its flash layout, or recover the Waveshare ESP32-S3-Touch-AMOLED-1.75C through ROM download mode.
 ---
 
 # Flash and recover VoxOrb
@@ -9,7 +9,7 @@ Use this skill when flashing the VoxOrb board, diagnosing a failed flash, or cha
 
 The VoxOrb firmware runs TinyUSB on the native USB port. Every build logs on UART0 (test pads `TP5` and `TP6`, see the [firmware setup](../../../docs/development.md#usb-microphone)). The dev build (`sdkconfig.dev.defaults`) also adds a CDC serial port for logs, see [dev build with logs](../../../docs/development.md#dev-build-with-logs). Use ROM download mode to provision the partition layout or recover a unit. An installed updater-capable unit can use the [USB update procedure](../../../INSTALL.md).
 
-## Flash
+## Update or flash
 
 1. Confirm the attached board is the Waveshare ESP32-S3-Touch-AMOLED-1.75C. In Bash, activate the pinned ESP-IDF environment as documented in the firmware setup, then build the dev build. During development, flash the dev build so CDC logs work. Use the command in [dev build with logs](../../../docs/development.md#dev-build-with-logs):
 
@@ -20,9 +20,8 @@ The VoxOrb firmware runs TinyUSB on the native USB port. Every build logs on UAR
 
    Shipped (non-dev) builds use plain `idf.py build`. They have the composite descriptors without the CDC port. Do not flash a non-dev build during development.
 
-2. Enter ROM download mode using the procedure below. Confirm the ROM port with esptool before flashing.
-
-3. Set `PORT` to the detected `/dev/serial/by-id/` symlink when available, or the current `/dev/ttyACM*` node. Check read and write access from the process that will flash it, then flash:
+2. Check `python tools/voxorb_update.py list` using [the Linux USB updater setup](../../../INSTALL.md#update-over-usb-on-linux). For an installed dev board that reports **USB updater**, upload `build-dev/voxorb.bin` with that tool and wait for **Boot confirmed**. For a shipped board, use its signed release app as described in the same guide. Resolve access errors before choosing a recovery path.
+3. For initial provisioning, partition layout changes, or a device that cannot use the updater, enter ROM download mode below and confirm the ROM port with esptool. Set `PORT` to the detected `/dev/serial/by-id/` symlink when available, or the current `/dev/ttyACM*` node. Check read and write access from the process that will flash it, then flash:
 
    ```bash
    idf.py -B build-dev -p "$PORT" flash
@@ -49,13 +48,15 @@ The VoxOrb firmware runs TinyUSB on the native USB port. Every build logs on UAR
 
    If the agent environment blocks `sudo` (for example, `no new privileges`), stop and ask the user to run that exact ACL command in a host terminal. Do not retry privilege escalation from the sandbox. The ACL applies only to this device node; resolve `$PORT` and reapply it after USB re-enumeration.
 
-4. After the flash, confirm the board re-enumerates as `303a:564f` (`VoxOrb`) with `lsusb -d 303a:564f`. If it still shows `303a:1001`, release **BOOT**, fully power-cycle the board, and check again. On a dev build, the CDC log port appears as a second `cdc_acm` node once the board enumerates. Lines are sent only while a host has the port open and asserts DTR. Read it with pyserial, which asserts DTR by default: `serial.Serial(port, 115200)` using the VoxOrb symlink returned by `ls /dev/serial/by-id/`. Plain `cat` doesn't assert DTR, so it gets nothing. CDC ignores the baud rate.
+4. After either path, confirm the board re-enumerates as `303a:564f` (`VoxOrb`) with `lsusb -d 303a:564f`. If it still shows `303a:1001`, release **BOOT**, fully power-cycle the board, and check again. On a dev build, the CDC log port appears as a second `cdc_acm` node once the board enumerates. Lines are sent only while a host has the port open and asserts DTR. Read it with pyserial, which asserts DTR by default: `serial.Serial(port, 115200)` using the VoxOrb symlink returned by `ls /dev/serial/by-id/`. Plain `cat` doesn't assert DTR, so it gets nothing. CDC ignores the baud rate.
 
 If the port disappears or changes, resolve the symlink again and check access on the new node. A per-device ACL must be reapplied when Linux recreates the node.
 
+Before a timed touch test after an update, verify one physical tap changes mute and restore unmuted. If touch does not respond, fully remove USB and battery power, restart, and repeat the tap.
+
 ## Enter ROM download mode
 
-Use this for every flash, and when the firmware fails to enumerate.
+Use ROM mode for initial provisioning, partition layout changes, or recovery when the USB updater is unavailable.
 
 1. Remove USB power completely. Disconnect the battery too if one is installed.
 2. Hold the board's **BOOT** button, reconnect USB power, then release **BOOT** after the host detects the board. Waveshare documents this power-off / hold-BOOT / power-on sequence for this exact board.

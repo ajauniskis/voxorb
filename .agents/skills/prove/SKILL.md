@@ -21,6 +21,8 @@ description: Collect and publish proof when opening or updating any VoxOrb pull 
 
 Consult the issue’s acceptance criteria and the [hardware baseline](../../../docs/hardware-baseline.md#microphone-channel-mapping) before asking for a physical test. Carry forward applicable measurements and their status. Repeat a test when the current change or acceptance criteria require fresh evidence.
 
+For a timed baseline and candidate comparison, use the [guided ALSA capture](../../../docs/development.md#guided-alsa-board-comparison). Confirm physical touch before starting the timed candidate run.
+
 Prove USB enumeration with `lsusb`, `arecord -l`, and a short `arecord` clip from the device. A silent clip shows the device streams, but not audio quality. The board has no serial capture path, so keep raw recordings local and publish measurements or log excerpts.
 
 Use distinct samples in both PCM slots as evidence that the capture path preserves two channels. Use the isolated-tone procedure in the hardware baseline when the claim requires assigning physical microphones to PCM slots. Report the mapping as inconclusive when the measurements fall below the documented threshold.
