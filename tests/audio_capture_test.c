@@ -99,7 +99,8 @@ static void test_ring_wraparound(void)
         incoming[i] = (audio_capture_frame_t) {{(int16_t)i, -(int16_t)i}};
     }
 
-    audio_capture_reset_mute();
+    audio_capture_reset_muted();
+    assert(audio_capture_set_muted(false));
     const unsigned overruns = audio_capture_stats().overrun_frames;
     audio_capture_submit(incoming, AUDIO_CAPTURE_CAPACITY);
     assert(audio_capture_read(outgoing, 3) == 3);
