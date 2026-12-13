@@ -48,6 +48,18 @@ class ScreenTest(unittest.TestCase):
         self.assertIsNone(screen.exchange(port, b"tap 233 233"))
         self.assertEqual(port.written, b"\0tap 233 233\n")
 
+    def test_battery_status(self):
+        for status in ("absent", "unavailable", "0 idle", "74 charging", "100 idle"):
+            with self.subTest(status=status):
+                port = Port(b"old log\n" + screen.FRAME_START + f"BATTERY {status}\n".encode())
+                self.assertEqual(screen.exchange(port, b"battery"), status)
+                self.assertEqual(port.written, b"\0battery\n")
+
+    def test_invalid_battery_status(self):
+        for reply in (b"OK\n", b"BATTERY 101 idle\n", b"BATTERY 0 charging"):
+            with self.subTest(reply=reply), self.assertRaisesRegex(ValueError, "battery reply"):
+                screen.exchange(Port(screen.FRAME_START + reply), b"battery")
+
     def test_failed_frames(self):
         for response, error in (
             (b"CDC log text\n", "No reply"),
