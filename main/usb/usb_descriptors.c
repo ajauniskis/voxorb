@@ -76,6 +76,8 @@ uint8_t const desc_configuration[] = {
     7, TUSB_DESC_ENDPOINT, EPNUM_UPDATE_IN, TUSB_XFER_BULK, U16_TO_U8S_LE(64), 0,
 };
 
+_Static_assert(sizeof(desc_configuration) == CONFIG_TOTAL_LEN, "USB configuration descriptor length");
+
 uint8_t const *tud_descriptor_configuration_cb(uint8_t index)
 {
     (void)index;

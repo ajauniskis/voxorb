@@ -34,7 +34,7 @@ static uint32_t usb_mic_get_mute(void *ctx)
 void tud_mount_cb(void)
 {
     audio_capture_set_usb_interface_active(false, esp_timer_get_time());
-    mic_mute_reset();
+    mic_mute_wait_for_host();
     audio_capture_set_usb_host_active(true, esp_timer_get_time());
     usb_update_bus_changed();
 }
