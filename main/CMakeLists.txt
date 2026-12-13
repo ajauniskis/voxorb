@@ -19,3 +19,6 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/usb/patch_uac.cmake")
 target_include_directories(${tusb_lib} PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/usb" "${uac_dir}/tusb_uac")
 target_include_directories(${uac_lib} PRIVATE "${uac_dir}/tusb_uac")
+
+idf_component_get_property(bsp_dir waveshare__esp32_s3_touch_amoled_1_75c COMPONENT_DIR)
+include("${CMAKE_CURRENT_SOURCE_DIR}/patch_bsp.cmake")

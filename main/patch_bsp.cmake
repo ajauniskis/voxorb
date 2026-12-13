@@ -1,0 +1,16 @@
+# shortcut: matches Waveshare BSP 3.0.1; update when the pinned BSP changes.
+# Hold the AMOLED at zero brightness until the app has drawn its first frame.
+set(bsp_source "${bsp_dir}/esp32_s3_touch_amoled_1_75c.c")
+file(READ "${bsp_source}" bsp_original)
+set(panel_dimmed "{0x51, (uint8_t[]){0x00}, 1, 0}")
+set(start_dimmed "    bsp_display_brightness_set(0);\n    return ESP_OK;")
+string(REPLACE "{0x51, (uint8_t[]){0xFF}, 1, 0}" "${panel_dimmed}" bsp_text "${bsp_original}")
+string(REPLACE "    bsp_display_brightness_set(100);\n    return ESP_OK;" "${start_dimmed}" bsp_text "${bsp_text}")
+string(FIND "${bsp_text}" "${panel_dimmed}" panel_dimmed_pos)
+string(FIND "${bsp_text}" "${start_dimmed}" start_dimmed_pos)
+if(panel_dimmed_pos LESS 0 OR start_dimmed_pos LESS 0)
+    message(FATAL_ERROR "Unsupported Waveshare BSP brightness initialization")
+endif()
+if(NOT bsp_text STREQUAL bsp_original)
+    file(WRITE "${bsp_source}" "${bsp_text}")
+endif()
