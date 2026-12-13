@@ -67,6 +67,15 @@ static void update_host_screen_visibility(void)
     lv_obj_set_hidden(s_no_host, host_active || esp_timer_get_time() >= s_no_host_until_us);
 }
 
+static void light_first_frame(lv_event_t *event)
+{
+    lv_display_t *display = lv_event_get_current_target(event);
+    lv_display_remove_event_cb_with_user_data(display, light_first_frame, NULL);
+    if (bsp_display_backlight_on() != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to set display brightness");
+    }
+}
+
 static void refresh_host_screen_visibility(lv_timer_t *timer)
 {
     (void)timer;
@@ -252,9 +261,11 @@ void ui_start(void)
 #endif
     update_host_screen_visibility();
     update_mic_color();
-    // The pinned BSP starts at zero brightness so its initial frame stays hidden.
-    lv_refr_now(display);
-    bsp_display_backlight_on();
+    // Let the BSP's LVGL task render the first frame before raising brightness.
+    if (!lv_display_add_event_cb(display, light_first_frame, LV_EVENT_REFR_READY, NULL)) {
+        ESP_LOGE(TAG, "Failed to register first-frame callback");
+    }
+    lv_obj_invalidate(screen);
     if (!lv_timer_create(refresh_host_screen_visibility, 20, NULL) ||
         !lv_timer_create(refresh_mic_color, 200, NULL)) {
         ESP_LOGE(TAG, "UI timers failed to start");
