@@ -12,9 +12,10 @@ description: Collect and publish proof when opening or updating any VoxOrb pull 
 
 ## Screenshot proof
 
-1. Flash the tested dev build and run the [board screenshot check](../../../docs/development.md#dev-screen-capture-and-taps) before publishing visual evidence. For an interaction, capture before and after the tap and confirm the USB bus and device address match. Capture each changed screen or state. [Flash and recovery](../flash-recovery/SKILL.md)
-2. Open each PNG and confirm it shows the claimed result. Embed the screenshots under `## Evidence` with state labels and reviewer-accessible URLs.
-3. For claims about the AMOLED panel or physical touch, also collect evidence from the board itself. The USB PNG captures LVGL output.
+1. Install the tested dev build on the board. For display changes, confirm the expected first frame on the AMOLED after startup. Once `lsusb -d 303a:564f` finds VoxOrb, poll it once per second for at least 15 seconds and confirm the USB bus and device address stay the same. Record the observed first frame and the USB result under `## Evidence`. [Flash and recovery](../flash-recovery/SKILL.md)
+2. Run the [board screenshot check](../../../docs/development.md#dev-screen-capture-and-taps). Capture each changed screen or state. For an interaction, capture before and after the tap and confirm the USB bus and device address match. Open each PNG and confirm it shows the claimed result.
+3. Upload the PNGs as native attachments in the PR description. Under `## Evidence`, reference each local PNG with a state label, then pass each path with `--attach` alongside `--body-file` to `gh pr create` or `gh pr edit`. Use the GitHub PR editor to upload files if the CLI lacks `--attach`. Verify that the PR description references a `https://github.com/user-attachments/assets/` URL for each image.
+4. For claims about the AMOLED panel or physical touch, also collect evidence from the board itself. The USB PNG captures LVGL output.
 
 ## Microphone capture proof
 
