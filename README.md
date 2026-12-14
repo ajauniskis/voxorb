@@ -63,9 +63,6 @@ Known limits today:
 
 - It's a mic only. There's no USB speaker or playback path.
 - Gain is set to 33 dB plus 12 dB of digital gain. That's clear enough for speech, but noise on quiet takes is still being tuned.
-- The host can't adjust its rate to the board's clock, so long recordings may drift. Drift handling is still open.
-
-Track progress in the [roadmap](https://github.com/ajauniskis/voxorb/milestones) and the [compatibility and test notes](https://github.com/ajauniskis/voxorb/issues/7).
 
 ## Build from source
 
