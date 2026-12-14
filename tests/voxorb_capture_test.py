@@ -5,6 +5,10 @@ from tools import voxorb_capture as capture
 
 
 class CaptureTest(unittest.TestCase):
+    def test_partial_pcm_frame_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "partial S16_LE frame"):
+            capture.measure_pcm(b"\x00\x00\xff")
+
     def test_exact_zero_runs_keep_frame_boundaries(self):
         samples = [0] * 539 + [-32768] + [0] * 479 + [1] + [0] * 480
         pcm = struct.pack(f"<{len(samples)}h", *samples)
