@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="290" viewBox="0 0 760 290">
+  <title>VoxOrb microphone screen states: streaming, idle, and muted</title>
+  <defs>
+    <radialGradient id="background">
+      <stop stop-color="#11312a"/>
+      <stop offset="1" stop-color="#0b141a"/>
+    </radialGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M24 0H0V24" fill="none" stroke="#90dbb7" stroke-opacity=".09"/>
+    </pattern>
+  </defs>
+  <rect x="1" y="1" width="758" height="288" rx="26" fill="url(#background)" stroke="#32534d"/>
+  <rect x="1" y="1" width="758" height="288" rx="26" fill="url(#grid)"/>
+
+  <g transform="translate(130 110)">
+    <circle r="84" fill="#19282a" stroke="#527c6b" stroke-width="2"/>
+    <circle r="77" fill="#000" stroke="#0a1112" stroke-width="3"/>
+    <g transform="scale(.6)" fill="#55E994">
+      <rect x="-20" y="-50" width="40" height="60" rx="20"/>
+      <path d="M-37-22a37 37 0 0 0 74 0" fill="none" stroke="#55E994" stroke-width="6" stroke-linecap="round"/>
+      <path d="M-3 15h6v18h-6zM-15 33h30v6h-30z"/>
+    </g>
+  </g>
+  <g transform="translate(380 110)">
+    <circle r="84" fill="#19282a" stroke="#527c6b" stroke-width="2"/>
+    <circle r="77" fill="#000" stroke="#0a1112" stroke-width="3"/>
+    <g transform="scale(.6)" fill="#A4ADA8">
+      <rect x="-20" y="-50" width="40" height="60" rx="20"/>
+      <path d="M-37-22a37 37 0 0 0 74 0" fill="none" stroke="#A4ADA8" stroke-width="6" stroke-linecap="round"/>
+      <path d="M-3 15h6v18h-6zM-15 33h30v6h-30z"/>
+    </g>
+  </g>
+  <g transform="translate(630 110)">
+    <circle r="84" fill="#19282a" stroke="#527c6b" stroke-width="2"/>
+    <circle r="77" fill="#000" stroke="#0a1112" stroke-width="3"/>
+    <g transform="scale(.6)" fill="#FF666D">
+      <rect x="-20" y="-50" width="40" height="60" rx="20"/>
+      <path d="M-37-22a37 37 0 0 0 74 0" fill="none" stroke="#FF666D" stroke-width="6" stroke-linecap="round"/>
+      <path d="M-3 15h6v18h-6zM-15 33h30v6h-30z"/>
+    </g>
+    <path d="M-45 -45L45 45" stroke="#FF666D" stroke-width="9" stroke-linecap="round"/>
+  </g>
+
+  <g font-family="Helvetica, Arial, sans-serif" text-anchor="middle">
+    <text x="130" y="248" font-size="22" font-weight="700" fill="#55E994">Streaming</text>
+    <text x="130" y="272" font-size="15" fill="#8fa39b">Green: audio flowing over USB</text>
+    <text x="380" y="248" font-size="22" font-weight="700" fill="#A4ADA8">Idle</text>
+    <text x="380" y="272" font-size="15" fill="#8fa39b">Gray: unmuted, no audio pulled</text>
+    <text x="630" y="248" font-size="22" font-weight="700" fill="#FF666D">Muted</text>
+    <text x="630" y="272" font-size="15" fill="#8fa39b">Red slash: silenced at the board</text>
+  </g>
+</svg>
