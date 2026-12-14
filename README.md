@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/ajauniskis/voxorb/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/ajauniskis/voxorb/actions/workflows/tests.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/ajauniskis/voxorb/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ajauniskis/voxorb"></a>
   <img alt="ESP-IDF v5.5.6" src="https://img.shields.io/badge/ESP--IDF-v5.5.6-E7352C">
   <img alt="ESP32-S3" src="https://img.shields.io/badge/chip-ESP32--S3-2B2B2B">
   <img alt="Linux USB audio" src="https://img.shields.io/badge/host-Linux%20USB%20audio-FCC624?logo=linux&logoColor=black">
