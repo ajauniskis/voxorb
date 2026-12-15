@@ -31,37 +31,6 @@ static uint32_t usb_mic_get_mute(void *ctx)
     return audio_capture_is_muted();
 }
 
-void tud_mount_cb(void)
-{
-    audio_capture_set_usb_interface_active(false, esp_timer_get_time());
-    mic_mute_wait_for_host();
-    audio_capture_set_usb_host_active(true, esp_timer_get_time());
-    usb_update_bus_changed();
-}
-
-void tud_umount_cb(void)
-{
-    audio_capture_set_usb_host_active(false, esp_timer_get_time());
-    audio_capture_set_usb_interface_active(false, esp_timer_get_time());
-    usb_update_bus_changed();
-}
-
-void tud_suspend_cb(bool remote_wakeup_en)
-{
-    (void)remote_wakeup_en;
-    audio_capture_set_usb_host_active(false, esp_timer_get_time());
-}
-
-void tud_resume_cb(void)
-{
-    audio_capture_set_usb_host_active(true, esp_timer_get_time());
-}
-
-void voxorb_usb_mic_interface_changed(bool active)
-{
-    audio_capture_set_usb_interface_active(active, esp_timer_get_time());
-}
-
 static esp_err_t usb_mic_input(uint8_t *buf, size_t len, size_t *bytes_read, void *ctx)
 {
     (void)ctx;
