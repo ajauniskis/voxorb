@@ -16,10 +16,43 @@ enum {
     AXP2101_CHARGING = 1,
     AXP2101_DISCHARGING = 2,
     AXP2101_BATTERY_PERCENT = 0xA4,
+    AXP2101_INTEN2 = 0x41,
+    AXP2101_INTSTS2 = 0x49,
+    // PWR key short press. XPowersLib maps XPOWERS_AXP2101_PKEY_SHORT_IRQ to bit 3 of INTSTS2/INTEN2.
+    AXP2101_PKEY_SHORT_IRQ = 1 << 3,
     AXP2101_TIMEOUT_MS = 20,
 };
 
 static _Atomic(battery_status_t) latest = { .percent = BATTERY_UNKNOWN };
+static _Atomic bool power_key_pressed;
+
+// The PMIC latches the press until we clear it, so a 100 ms poll can't miss a click.
+static void poll_power_key(i2c_master_dev_handle_t pmic)
+{
+    const uint8_t status_reg = AXP2101_INTSTS2;
+    uint8_t status;
+    if (i2c_master_transmit_receive(pmic, &status_reg, 1, &status, 1, AXP2101_TIMEOUT_MS) == ESP_OK &&
+        (status & AXP2101_PKEY_SHORT_IRQ)) {
+        // Writing 1 clears only this bit.
+        const uint8_t clear[] = { AXP2101_INTSTS2, AXP2101_PKEY_SHORT_IRQ };
+        i2c_master_transmit(pmic, clear, sizeof(clear), AXP2101_TIMEOUT_MS);
+        atomic_store_explicit(&power_key_pressed, true, memory_order_relaxed);
+    }
+}
+
+static void enable_power_key(i2c_master_dev_handle_t pmic)
+{
+    const uint8_t enable_reg = AXP2101_INTEN2;
+    uint8_t enabled;
+    if (i2c_master_transmit_receive(pmic, &enable_reg, 1, &enabled, 1, AXP2101_TIMEOUT_MS) != ESP_OK) {
+        ESP_LOGW("voxorb_battery", "PWR key interrupt unavailable");
+        return;
+    }
+    const uint8_t enable[] = { AXP2101_INTEN2, enabled | AXP2101_PKEY_SHORT_IRQ };
+    if (i2c_master_transmit(pmic, enable, sizeof(enable), AXP2101_TIMEOUT_MS) != ESP_OK) {
+        ESP_LOGW("voxorb_battery", "PWR key interrupt unavailable");
+    }
+}
 
 static battery_status_t read_status(i2c_master_dev_handle_t pmic)
 {
@@ -46,22 +79,25 @@ static void poll_battery(void *arg)
 {
     i2c_master_dev_handle_t pmic = arg;
     TickType_t last_poll = xTaskGetTickCount();
-    for (;;) {
-        const battery_status_t status = read_status(pmic);
+    for (unsigned tick = 0;; ++tick) {
+        poll_power_key(pmic);
+        if (tick % 10 == 0) {
+            const battery_status_t status = read_status(pmic);
 #if CONFIG_VOXORB_USB_CDC_LOG
-        const battery_status_t previous = battery_status();
-        if (status.percent != previous.percent || status.charging != previous.charging) {
-            if (status.percent >= 0) {
-                ESP_LOGI("voxorb_battery", "AXP2101 charge=%d%% charging=%s",
-                         status.percent, status.charging ? "yes" : "no");
-            } else {
-                ESP_LOGI("voxorb_battery", "AXP2101 battery %s",
-                         status.percent == BATTERY_ABSENT ? "absent" : "unavailable");
+            const battery_status_t previous = battery_status();
+            if (status.percent != previous.percent || status.charging != previous.charging) {
+                if (status.percent >= 0) {
+                    ESP_LOGI("voxorb_battery", "AXP2101 charge=%d%% charging=%s",
+                             status.percent, status.charging ? "yes" : "no");
+                } else {
+                    ESP_LOGI("voxorb_battery", "AXP2101 battery %s",
+                             status.percent == BATTERY_ABSENT ? "absent" : "unavailable");
+                }
             }
-        }
 #endif
-        atomic_store_explicit(&latest, status, memory_order_relaxed);
-        vTaskDelayUntil(&last_poll, pdMS_TO_TICKS(1000));
+            atomic_store_explicit(&latest, status, memory_order_relaxed);
+        }
+        vTaskDelayUntil(&last_poll, pdMS_TO_TICKS(100));
     }
 }
 
@@ -78,6 +114,7 @@ void battery_start(void)
         ESP_LOGW("voxorb_battery", "Battery telemetry unavailable");
         return;
     }
+    enable_power_key(pmic);
     if (xTaskCreate(poll_battery, "battery", 3072, pmic, 2, NULL) != pdPASS) {
         i2c_master_bus_rm_device(pmic);
         ESP_LOGW("voxorb_battery", "Battery polling task failed to start");
@@ -87,4 +124,9 @@ void battery_start(void)
 battery_status_t battery_status(void)
 {
     return atomic_load_explicit(&latest, memory_order_relaxed);
+}
+
+bool battery_power_key_pressed(void)
+{
+    return atomic_exchange_explicit(&power_key_pressed, false, memory_order_relaxed);
 }

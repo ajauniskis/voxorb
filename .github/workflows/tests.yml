@@ -21,5 +21,8 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -I main main/audio_capture.c \
             tests/audio_capture_test.c -o /tmp/voxorb-capture-test
           /tmp/voxorb-capture-test
+          cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host main/settings.c \
+            tests/settings_test.c -o /tmp/voxorb-settings-test
+          /tmp/voxorb-settings-test
       - name: Python unit tests
         run: python -B -m unittest discover -s tests -p '*_test.py'

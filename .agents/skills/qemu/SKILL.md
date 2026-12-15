@@ -23,18 +23,17 @@ Run from the repo root. This QEMU build crashes when the bootloader writes its f
     python -m esptool --chip esp32s3 merge_bin --fill-flash-size 16MB \
       --output "$qemu_dir/flash.bin" @flash_args
   )
-  python - "$qemu_dir/flash.bin" build-dev <<'PY'
-import json
+  python - "$qemu_dir/flash.bin" <<'PY'
 import struct
 import sys
 import zlib
 from pathlib import Path
 
 flash = Path(sys.argv[1])
-build = Path(sys.argv[2])
-otadata = json.loads((build / 'flasher_args.json').read_text())['otadata']
-ota_offset = int(otadata['offset'], 0)
-ota_size = (build / otadata['file']).stat().st_size
+# Read the otadata offset and size from partitions.csv (name, type, subtype, offset, size).
+otadata = next(row for row in Path('partitions.csv').read_text().splitlines()
+               if row.split(',')[0].strip() == 'otadata')
+ota_offset, ota_size = (int(field.strip(), 0) for field in otadata.split(',')[3:5])
 image = bytearray(flash.read_bytes())
 assert image[ota_offset:ota_offset + ota_size] == b'\xff' * ota_size
 seq = struct.pack('<I', 1)
@@ -49,6 +48,6 @@ PY
 )
 ```
 
-For a signed release, [package the release artifacts](../../../docs/signed-release.md#package-the-release) into `build/`. Copy the merged BOOT binary to the temporary flash file and pad that file to 16 MiB with `0xFF`. Run the same OTA seed with `build` as its second argument and run QEMU with `-B build`.
+For a signed release, [package the release artifacts](../../../docs/signed-release.md#package-the-release) into `build/`. Copy the merged BOOT binary to the temporary flash file and pad that file to 16 MiB with `0xFF`. Run the same OTA seed from the repo root and run QEMU with `-B build`.
 
 QEMU reaches `Firmware baseline ready`, then logs `USB microphone initialization failed` because it has no USB PHY. Report the build and startup results for each build variant. Record USB enumeration, microphone, and OTA behavior separately on the Waveshare board.
