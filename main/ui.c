@@ -14,6 +14,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "mic_mute.h"
+#include "settings.h"
 #include "tusb.h"
 
 static const char *TAG = "voxorb_ui";
@@ -42,6 +43,7 @@ static lv_obj_t *s_battery_slash;
 static lv_obj_t *s_battery_bolt;
 static lv_obj_t *s_battery_numbers[sizeof(battery_text_offsets) / sizeof(battery_text_offsets[0])];
 static lv_obj_t *s_no_host;
+static bool s_settings_open;
 static int64_t s_no_host_until_us;
 static int64_t s_meter_due_us;
 static unsigned s_peak_generation;
@@ -138,6 +140,10 @@ static void refresh_screen(lv_timer_t *timer)
 {
     (void)timer;
     mic_mute_notify_host();
+    if (battery_power_key_pressed()) {
+        s_settings_open = !s_settings_open;
+        settings_page_set_visible(s_settings_open);
+    }
     update_screen();
 }
 
@@ -376,6 +382,7 @@ void ui_start(void)
     lv_obj_set_size(s_main_screen, LV_PCT(100), LV_PCT(100));
     create_battery(s_main_screen);
     create_mic_button(s_main_screen);
+    settings_page_create(screen);
     s_waiting_for_host = lv_label_create(s_main_screen);
     lv_label_set_text_static(s_waiting_for_host, "Waiting for host mute");
     lv_obj_set_style_text_color(s_waiting_for_host, lv_color_hex(COLOR_IDLE), 0);

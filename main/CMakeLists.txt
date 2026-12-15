@@ -1,4 +1,4 @@
-set(srcs "main.c" "audio_capture.c" "battery.c" "mic_mute.c" "ui.c" "usb/usb_descriptors.c" "usb/usb_update.c")
+set(srcs "main.c" "audio_capture.c" "battery.c" "mic_mute.c" "settings.c" "ui.c" "usb/usb_descriptors.c" "usb/usb_update.c")
 if(CONFIG_VOXORB_USB_CDC_LOG)
     list(APPEND srcs "usb/usb_log.c")
 endif()
