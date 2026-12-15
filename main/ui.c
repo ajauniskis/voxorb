@@ -136,13 +136,18 @@ static void light_first_frame(lv_event_t *event)
     }
 }
 
+static void toggle_settings(void)
+{
+    s_settings_open = !s_settings_open;
+    settings_page_set_visible(s_settings_open);
+}
+
 static void refresh_screen(lv_timer_t *timer)
 {
     (void)timer;
     mic_mute_notify_host();
     if (battery_power_key_pressed()) {
-        s_settings_open = !s_settings_open;
-        settings_page_set_visible(s_settings_open);
+        toggle_settings();
     }
     update_screen();
 }
@@ -157,6 +162,17 @@ static void read_debug_pointer(lv_indev_t *indev, lv_indev_data_t *data)
     (void)indev;
     data->point = s_debug_point;
     data->state = s_debug_state;
+}
+
+bool ui_debug_power_press(void)
+{
+    if (bsp_display_lock(100) != ESP_OK) {
+        return false;
+    }
+    toggle_settings();
+    update_screen();
+    bsp_display_unlock();
+    return true;
 }
 
 bool ui_debug_tap(int x, int y)

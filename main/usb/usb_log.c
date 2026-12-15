@@ -107,6 +107,15 @@ static bool run_command(const char *command)
         return n > 0 && (size_t)n < sizeof(reply) - prefix && send_bytes(reply, prefix + n);
     }
 
+    if (strcmp(command, "power") == 0) {
+        if (ui_debug_power_press()) {
+            static const char ok[] = FRAME_START "OK\n";
+            return send_bytes(ok, sizeof(ok) - 1);
+        }
+        static const char error[] = FRAME_START "ERROR display unavailable\n";
+        return send_bytes(error, sizeof(error) - 1);
+    }
+
     char x[4], y[4], space[2], extra;
     if (strncmp(command, "tap ", 4) == 0 &&
         sscanf(command + 4, "%3[0-9]%1[ ]%3[0-9]%c", x, space, y, &extra) == 3) {

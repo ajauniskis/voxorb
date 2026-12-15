@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture or tap the VoxOrb development UI, or read its battery status over USB CDC."""
+"""Capture or tap the VoxOrb development UI, press its PWR key, or read its battery status over USB CDC."""
 
 import argparse
 from pathlib import Path
@@ -27,7 +27,7 @@ def exchange(port, command):
         if not match:
             raise ValueError("Invalid VoxOrb battery reply")
         return match[1].decode("ascii")
-    if command.startswith(b"tap ") and header == b"OK\n":
+    if (command.startswith(b"tap ") or command == b"power") and header == b"OK\n":
         return None
     if command != b"screen" or header != SCREEN_HEADER:
         raise ValueError("Invalid VoxOrb reply header")
@@ -62,6 +62,7 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("screen").add_argument("output", type=Path)
     commands.add_parser("battery", help="read the current battery telemetry")
+    commands.add_parser("power", help="press the PWR key to toggle the settings page")
     tap = commands.add_parser("tap")
     tap.add_argument("x", type=int)
     tap.add_argument("y", type=int)

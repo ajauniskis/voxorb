@@ -48,6 +48,11 @@ class ScreenTest(unittest.TestCase):
         self.assertIsNone(screen.exchange(port, b"tap 233 233"))
         self.assertEqual(port.written, b"\0tap 233 233\n")
 
+    def test_power(self):
+        port = Port(screen.FRAME_START + b"OK\n")
+        self.assertIsNone(screen.exchange(port, b"power"))
+        self.assertEqual(port.written, b"\0power\n")
+
     def test_battery_status(self):
         for status in ("absent", "unavailable", "0 idle", "74 charging", "100 idle"):
             with self.subTest(status=status):
