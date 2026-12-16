@@ -1,14 +1,76 @@
-# Glossary
+# VoxOrb Glossary
 
-**USB host session** (`usb_host`): the connection state of the USB host from TinyUSB's mount, unmount, suspend, and resume callbacks, plus the microphone interface changes from UAC. `main/usb/usb_host.c` owns it, and it decides the order in which audio, mute, and OTA react. _Avoid_: "host active" as a bare term, since it means one specific flag inside `audio_capture`.
+VoxOrb turns the Waveshare board into a Linux USB microphone. These terms describe the device, its audio behavior, and its on-device controls.
 
-**Bus epoch**: a counter `usb_host` bumps on every mount and unmount. OTA uses it to drop uploads that straddle a bus change.
+## USB and audio
+
+**USB host**:
+The computer connected to VoxOrb over USB.
+_Avoid_: Host when the direction of the connection is unclear.
+
+**USB host session**:
+The period of connection to a USB host, including any suspension and resumption before disconnection.
+_Avoid_: “Host active” as a synonym for host readiness or microphone streaming.
+
+**Host ready**:
+The USB host is mounted and the connection is not suspended. A ready host may leave the microphone idle.
+
+**Bus epoch**:
+A count of USB mount and unmount changes used to distinguish activity belonging to different connections.
+
+**Microphone stream**:
+The delivery of microphone audio to the USB host. A host connection alone does not mean a stream is running.
+_Avoid_: Connection as a synonym for streaming.
+
+**Microphone input**:
+The mono audio input VoxOrb presents to the host, formed from the board's two built-in microphones.
+
+**Mute**:
+The microphone state in which captured sound is withheld from the host. The on-device control and the host's microphone mute control share this state.
+_Avoid_: Pause, which can mean the host has stopped streaming.
+
+**Audio level**:
+The peak level of microphone audio during a short measurement window, shown while streaming and unmuted.
+
+**Mute cue**:
+A short audible tone indicating a change to the microphone's mute state.
+
+## Screen and settings
 
 **Microphone screen**:
-The screen showing microphone mute and streaming state, the audio level, and battery status while a USB host is ready.
+The on-device screen showing microphone mute and streaming state, the audio level, and battery status while a USB host is ready.
 
 **Settings screen**:
-The on-device screen for changing saved preferences, accessible with the PWR key.
+The on-device screen for changing saved preferences, opened or closed with the PWR key.
 
 **No-host message**:
 The temporary message shown after a tap or after closing Settings when no USB host is ready.
+
+**Boot muted**:
+The saved preference that keeps the microphone muted until an on-device tap after connection, even if the host requests unmute.
+
+**Display rotation**:
+The saved orientation of the screen and its touch controls, in quarter turns.
+
+**Battery status**:
+The reported battery presence, charge level, and charging state. A board can report an unavailable reading independently of battery absence.
+
+## Firmware updates
+
+**USB update**:
+A firmware replacement transferred over the same USB cable used for microphone audio.
+
+**OTA slot**:
+A flash area that holds a firmware image for updating or starting the device. VoxOrb has two slots so an update can be written while the current firmware remains available.
+
+**Running image**:
+The firmware image currently executing on the board.
+
+**Pending image**:
+A newly activated firmware image awaiting startup confirmation.
+
+**Rollback**:
+Returning to the previous firmware image when the newly activated image fails to confirm startup.
+
+**Signed firmware**:
+Firmware carrying a signature that release builds verify before accepting a USB update.
