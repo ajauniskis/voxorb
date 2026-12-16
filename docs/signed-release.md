@@ -1,6 +1,6 @@
 # Signed release artifacts
 
-Build releases from the tagged source with the [pinned ESP-IDF environment](development.md#build-from-a-clean-checkout-on-omarchy-linux). The release firmware uses ESP-IDF app signature verification on USB updates. It trusts the RSA-3072 signer of the running image. Hardware Secure Boot and eFuse provisioning stay disabled, so BOOT can install a different signing lineage or an unsigned dev build.
+Build releases from the tagged source with the [pinned ESP-IDF environment](../.agents/esp-idf.md). The release firmware uses ESP-IDF app signature verification on USB updates. It trusts the RSA-3072 signer of the running image. Hardware Secure Boot and eFuse provisioning stay disabled, so BOOT can install a different signing lineage or an unsigned dev build.
 
 ## Signing key
 

@@ -4,28 +4,17 @@
 
 The starter targets the Waveshare ESP32-S3-Touch-AMOLED-1.75C. The build pins ESP-IDF **v5.5.6** and the official Waveshare BSP **3.0.1**. ESP-IDF Component Manager reads the committed `dependencies.lock` to select the resolved transitive dependencies. [ESP-IDF v5.5.6](https://github.com/espressif/esp-idf/releases/tag/v5.5.6), [Waveshare BSP 3.0.1](https://components.espressif.com/components/waveshare/esp32_s3_touch_amoled_1_75c/versions/3.0.1/readme).
 
-Install the host tools if needed. Use Bash for setup and activation. On Omarchy 4.6.0, use Python 3.13 for ESP-IDF alongside the system Python 3.14. [Espressif's Linux setup guide](https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32s3/get-started/linux-macos-setup.html).
+Install and activate the [pinned ESP-IDF environment](../.agents/esp-idf.md) in Bash. On Omarchy 4.6.0, ESP-IDF uses Python 3.13 alongside the system Python 3.14. [Espressif's Linux setup guide](https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32s3/get-started/linux-macos-setup.html).
 
 ```bash
-sudo pacman -S --needed git cmake ninja flex bison pkgconf libusb uv
-uv python install --no-bin 3.13.18
-export PATH="$(dirname "$(uv python find --managed-python 3.13.18)"):$PATH"
-
-mkdir -p "$HOME/esp"
-git clone --branch v5.5.6 --recurse-submodules \
-  https://github.com/espressif/esp-idf.git "$HOME/esp/esp-idf-v5.5.6"
-"$HOME/esp/esp-idf-v5.5.6/install.sh" esp32s3
-source "$HOME/esp/esp-idf-v5.5.6/export.sh"
-
 git clone https://github.com/ajauniskis/voxorb.git
 cd voxorb
-idf.py --version
 idf.py build
 ```
 
 The build produces the unsigned release app `build/voxorb.bin` and
 `build/voxorb.elf`. For distributable firmware, follow
-[Signed release artifacts](signed-release.md). The app entry point starts the USB microphone and, when the codec is present, ES7210 capture. From a new shell, set the Python `PATH` as above and source `export.sh` again before building.
+[Signed release artifacts](signed-release.md). The app entry point starts the USB microphone and, when the codec is present, ES7210 capture. Activate ESP-IDF again before building from a new shell.
 
 ## Build configs
 

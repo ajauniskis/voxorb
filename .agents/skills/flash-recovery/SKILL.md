@@ -1,17 +1,15 @@
 ---
 name: flash-recovery
-description: Update VoxOrb over USB, provision its flash layout, or recover the Waveshare ESP32-S3-Touch-AMOLED-1.75C through ROM download mode.
+description: Flash or recover VoxOrb, diagnose a failed flash, or change its native USB interface.
 ---
 
 # Flash and recover VoxOrb
 
-Use this skill when flashing the VoxOrb board, diagnosing a failed flash, or changing the native USB interface. Read [the firmware setup](../../../docs/development.md#build-from-a-clean-checkout-on-omarchy-linux) first.
-
-The VoxOrb firmware runs TinyUSB on the native USB port. Every build logs on UART0 (test pads `TP5` and `TP6`, see the [firmware setup](../../../docs/development.md#usb-microphone)). The dev build (`sdkconfig.dev.defaults`) also adds a CDC serial port for logs, see [dev build with logs](../../../docs/development.md#dev-build-with-logs). Use ROM download mode to provision the partition layout or recover a unit. An installed updater-capable unit can use the [USB update procedure](../../../INSTALL.md).
+The VoxOrb firmware runs TinyUSB on native USB. Every build logs on UART0 at 115200 8N1. The V1.0 schematic shows UART TX on `TP6` and RX on `TP5`. Verify the pads for the attached revision before connecting a 3.3 V USB-UART adapter. The dev build also exposes CDC logs over native USB.
 
 ## Update or flash
 
-1. Confirm the attached board is the Waveshare ESP32-S3-Touch-AMOLED-1.75C. In Bash, activate the pinned ESP-IDF environment as documented in the firmware setup, then build the dev build. During development, flash the dev build so CDC logs work. Use the command in [dev build with logs](../../../docs/development.md#dev-build-with-logs):
+1. Confirm the attached board is the Waveshare ESP32-S3-Touch-AMOLED-1.75C. Activate the [pinned ESP-IDF environment](../../esp-idf.md) for builds and ROM tools. For development, run this from the repo root to build with CDC logs.
 
    ```bash
    idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev \
