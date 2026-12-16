@@ -11,6 +11,18 @@ string(FIND "${bsp_text}" "${start_dimmed}" start_dimmed_pos)
 if(panel_dimmed_pos LESS 0 OR start_dimmed_pos LESS 0)
     message(FATAL_ERROR "Unsupported Waveshare BSP brightness initialization")
 endif()
+# Expose the touch handle so settings can remap touch when the panel rotates. Applied once; the
+# anchor stays in the file, so check for the accessor before inserting it again.
+if(NOT bsp_text MATCHES "bsp_display_touch_handle")
+    set(touch_anchor "lv_indev_t *bsp_display_get_input_dev(void)")
+    string(FIND "${bsp_text}" "${touch_anchor}" touch_anchor_pos)
+    if(touch_anchor_pos LESS 0)
+        message(FATAL_ERROR "Unsupported Waveshare BSP touch accessor location")
+    endif()
+    string(REPLACE "${touch_anchor}"
+        "esp_lcd_touch_handle_t bsp_display_touch_handle(void)\n{\n    return tp;\n}\n\n${touch_anchor}"
+        bsp_text "${bsp_text}")
+endif()
 if(NOT bsp_text STREQUAL bsp_original)
     file(WRITE "${bsp_source}" "${bsp_text}")
 endif()

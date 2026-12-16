@@ -1,0 +1,34 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct {
+    bool swap_xy;
+    bool mirror_x;
+    bool mirror_y;
+} settings_touch_flags_t;
+
+// Touch flags for a rotation in clockwise quarter turns. Index 0 matches the BSP's startup flags.
+// Derived from the panel's MADCTL bits (MV swaps, MX and MY mirror) and the touch driver, which
+// mirrors before it swaps. Verify on the board: tap each corner after every rotation.
+static inline settings_touch_flags_t settings_touch_flags(uint8_t quarter_turns)
+{
+    static const settings_touch_flags_t flags[] = {
+        {false, true, true},   // 0 degrees
+        {true, false, true},   // 90 degrees
+        {false, false, false}, // 180 degrees
+        {true, true, false},   // 270 degrees
+    };
+    return flags[quarter_turns & 3];
+}
+
+// Loads saved settings from NVS. Call before the UI or the microphone starts.
+void settings_store_init(void);
+bool settings_store_boot_muted(void);
+void settings_store_set_boot_muted(bool muted);
+uint8_t settings_store_rotation(void);
+// Saves the rotation and applies it to the panel. Call with the display started.
+void settings_store_set_rotation(uint8_t quarter_turns);
+// Applies the saved rotation to the panel and touch. Call with the display started.
+void settings_store_apply_display(void);

@@ -15,6 +15,7 @@
 #include "esp_timer.h"
 #include "mic_mute.h"
 #include "settings.h"
+#include "settings_store.h"
 #include "tusb.h"
 
 static const char *TAG = "voxorb_ui";
@@ -384,6 +385,7 @@ void ui_start(void)
         ESP_LOGE(TAG, "Display lock timed out");
         return;
     }
+    settings_store_apply_display();
     lv_obj_t *screen = lv_screen_active();
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);

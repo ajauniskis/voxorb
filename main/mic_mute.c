@@ -11,6 +11,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "settings_store.h"
 #include "tusb.h"
 #include "uac_descriptors.h"
 
@@ -91,7 +92,8 @@ void mic_mute_wait_for_host(void)
 {
     xSemaphoreTake(mute_lock, portMAX_DELAY);
     audio_capture_reset_muted();
-    atomic_store(&waiting_for_host, true);
+    // Boot muted skips the host sync: the mic stays muted until a tap or a host unmute.
+    atomic_store(&waiting_for_host, !settings_store_boot_muted());
     notification_pending = false;
     const cue_request_t request = { .cue = CUE_STOP };
     xQueueOverwrite(cue_requests, &request);
