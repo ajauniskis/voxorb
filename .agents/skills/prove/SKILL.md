@@ -13,7 +13,7 @@ description: Collect and publish proof when opening or updating any VoxOrb pull 
 ## Screenshot proof
 
 1. Install the tested dev build on the board. For display changes, confirm the expected first frame on the AMOLED after startup. Once `lsusb -d 303a:564f` finds VoxOrb, poll it once per second for at least 15 seconds and confirm the USB bus and device address stay the same. Record the observed first frame and the USB result under `## Evidence`. [Flash and recovery](../flash-recovery/SKILL.md)
-2. Run the [board screenshot check](../../../docs/development.md#dev-screen-capture-and-taps). Capture each changed screen or state. For an interaction, capture before and after the tap and confirm the USB bus and device address match. Open each PNG and confirm it shows the claimed result.
+2. Close the CDC serial monitor and set `PORT` to the board's dev CDC device, preferably its `/dev/serial/by-id/` symlink. If `python -c 'import serial'` fails, activate the [ESP-IDF environment](../../esp-idf.md). From the repo root, capture each changed screen or state with `python tools/voxorb_screen.py --port "$PORT" screen "$PNG"`. For interactions, capture before and after `python tools/voxorb_screen.py --port "$PORT" tap "$X" "$Y"`, using LVGL pixel coordinates from the top left. Compare `lsusb -d 303a:564f` before and after and confirm the USB bus and device address match. Open each PNG and confirm it shows the claimed result.
 3. Upload the PNGs as native attachments in the PR description. Under `## Evidence`, reference each local PNG with a state label, then pass each path with `--attach` alongside `--body-file` to `gh pr create` or `gh pr edit`. Use the GitHub PR editor to upload files if the CLI lacks `--attach`. Verify that the PR description references a `https://github.com/user-attachments/assets/` URL for each image.
 4. For claims about the AMOLED panel or physical touch, also collect evidence from the board itself. The USB PNG captures LVGL output.
 
@@ -21,7 +21,16 @@ description: Collect and publish proof when opening or updating any VoxOrb pull 
 
 Consult the issue’s acceptance criteria and the [hardware baseline](../../../docs/hardware-baseline.md#microphone-channel-mapping) before asking for a physical test. Carry forward applicable measurements and their status. Repeat a test when the current change or acceptance criteria require fresh evidence.
 
-For a timed baseline and candidate comparison, use the [guided ALSA capture](../../../docs/development.md#guided-alsa-board-comparison). Confirm physical touch before starting the timed candidate run.
+For a timed ALSA comparison, use one dev board and close other audio captures and serial monitors. Set `PORT` to its dev CDC device and check access after each flash. Use Python with pyserial and keep the same board position, PipeWire output, and volume. Start each run unmuted and confirm the test tone is audible at the board.
+
+```bash
+# Baseline firmware
+python tools/voxorb_capture.py baseline --port "$PORT" > baseline.json
+# Candidate firmware
+python tools/voxorb_capture.py candidate --port "$PORT" --baseline-report baseline.json > candidate.json
+```
+
+Confirm physical touch before starting the timed candidate run, then follow the four tap cues. Check the exit status and both reports for mute timing and USB continuity. For claims that muting discards buffered samples, run the C capture test from [CI](../../../.github/workflows/tests.yml).
 
 Prove USB enumeration with `lsusb`, `arecord -l`, and a short `arecord` clip from the device. A silent clip shows the device streams, but not audio quality. The board has no serial capture path, so keep raw recordings local and publish measurements or log excerpts.
 

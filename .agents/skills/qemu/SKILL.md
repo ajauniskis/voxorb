@@ -5,7 +5,7 @@ description: Build VoxOrb and verify ESP32-S3 firmware startup locally in Espres
 
 # VoxOrb QEMU smoke test
 
-Run this after meaningful firmware changes. Activate the pinned ESP-IDF environment from [Firmware development](../../../docs/development.md#build-from-a-clean-checkout-on-omarchy-linux) in Bash and check `idf.py --version`. If `qemu-system-xtensa` is missing, install `qemu-xtensa` with `python "$IDF_PATH/tools/idf_tools.py" install qemu-xtensa`, then activate the environment again.
+Run this after meaningful firmware changes. Activate the [pinned ESP-IDF environment](../../esp-idf.md). If `qemu-system-xtensa` is missing, install `qemu-xtensa` with `python "$IDF_PATH/tools/idf_tools.py" install qemu-xtensa`, then activate the environment again.
 
 ## Unattended dev smoke test
 

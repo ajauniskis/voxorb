@@ -5,7 +5,7 @@ description: Request a software reboot of a running VoxOrb dev board and verify 
 
 # Restart VoxOrb
 
-1. Activate the [ESP-IDF Python environment](../../../docs/development.md#build-from-a-clean-checkout-on-omarchy-linux) for pyserial. Close any CDC serial monitor.
+1. Close any CDC serial monitor. If `python -c 'import serial'` fails, activate the [ESP-IDF environment](../../esp-idf.md) for pyserial.
 2. Run `python -m serial.tools.list_ports -v` to identify the intended VoxOrb. Set `PORT` to its CDC device, ideally its symlink under `/dev/serial/by-id/`.
 3. Run this from the repo root.
 
