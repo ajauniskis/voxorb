@@ -11,6 +11,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "settings_store.h"
 #include "tusb.h"
 #include "uac_descriptors.h"
 
@@ -45,6 +46,8 @@ extern const uint8_t upstep_pcm_end[] asm("_binary_upstep_pcm_end");
 static SemaphoreHandle_t mute_lock;
 static QueueHandle_t cue_requests;
 static atomic_bool waiting_for_host;
+// Strict boot muted: host unmutes are ignored until a tap.
+static atomic_bool boot_held;
 static bool notification_pending;
 
 void mic_mute_init(void)
@@ -71,8 +74,13 @@ static void set_muted_locked(bool muted, bool play_cue)
 void mic_mute_set(bool muted)
 {
     xSemaphoreTake(mute_lock, portMAX_DELAY);
-    set_muted_locked(muted, !mic_mute_is_waiting());
-    atomic_store(&waiting_for_host, false);
+    if (!muted && atomic_load(&boot_held)) {
+        // Ignore the host unmute and re-announce the mute so the host re-reads the real state.
+        notification_pending = true;
+    } else {
+        set_muted_locked(muted, !mic_mute_is_waiting());
+        atomic_store(&waiting_for_host, false);
+    }
     xSemaphoreGive(mute_lock);
 }
 
@@ -82,6 +90,7 @@ void mic_mute_toggle(void)
     if (tud_ready()) {
         set_muted_locked(!audio_capture_is_muted(), true);
         atomic_store(&waiting_for_host, false);
+        atomic_store(&boot_held, false);
         notification_pending = true;
     }
     xSemaphoreGive(mute_lock);
@@ -91,7 +100,9 @@ void mic_mute_wait_for_host(void)
 {
     xSemaphoreTake(mute_lock, portMAX_DELAY);
     audio_capture_reset_muted();
-    atomic_store(&waiting_for_host, true);
+    // Boot muted skips the host sync: the mic stays muted until a tap. Host unmutes are ignored meanwhile.
+    atomic_store(&waiting_for_host, !settings_store_boot_muted());
+    atomic_store(&boot_held, settings_store_boot_muted());
     notification_pending = false;
     const cue_request_t request = { .cue = CUE_STOP };
     xQueueOverwrite(cue_requests, &request);
