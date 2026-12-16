@@ -15,6 +15,7 @@ VID, PID = 0x303A, 0x564F
 UPDATE_OUT, UPDATE_IN = 0x04, 0x84
 STATUS, BEGIN, WRITE, FINISH, ACTIVATE = range(1, 6)
 OTA_PENDING_VERIFY, OTA_VALID, OTA_INVALID, OTA_ABORTED = 1, 2, 3, 4
+OTA_UNDEFINED = 255
 HEADER = struct.Struct("<BBH")
 STATUS_REPLY = struct.Struct("<5B3xII32s32s32s")
 # shortcut: 1 KiB chunks avoid checksum failures seen on hardware with 4 KiB writes.
@@ -193,6 +194,11 @@ def upload_app(usb, args, image, version, expected_sha):
         if (current.requires_signature and version_tuple(version) < version_tuple(current.version)
                 and not args.allow_downgrade):
             raise UpdateError(f"Downgrade from {current.version} to {version} requires --allow-downgrade.")
+
+        if current.state == OTA_UNDEFINED:
+            print("Warning: the running firmware reports undefined OTA state. If rollback is disabled "
+                  "in that firmware, the next boot may not be confirmable. Check the installed "
+                  "bootloader and firmware configuration before updating.", file=sys.stderr, flush=True)
 
         print("Recording can have gaps during the update. VoxOrb will disconnect at reboot.", flush=True)
         print(f"Uploading {version} to VoxOrb {serial}.", flush=True)

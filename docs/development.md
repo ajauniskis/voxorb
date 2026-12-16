@@ -27,6 +27,19 @@ board's eFuse MAC. The development build also adds the CDC log port.
 
 ## OTA development and recovery
 
+The running app writes OTA selection metadata during activation. If that app
+was built with rollback disabled, it can mark the new slot undefined even
+when the new app has rollback enabled. The new app may boot while the uploader
+reports an unconfirmed outcome. Check the running version before retrying.
+With a rollback-enabled bootloader and running app, the next upload can
+confirm normally.
+
+The CLI checks generated SDK configurations after building. Existing
+`sdkconfig` files override defaults. If a check fails, use a fresh checkout
+or back up the generated configuration and its build directory before
+rebuilding. Dev uses `sdkconfig.dev`, release builds use `sdkconfig`, and
+release packaging uses `build/sdkconfig.release`.
+
 Both variants use two 5 MiB OTA slots within the configured 16 MB flash. The
 BOOT install image starts the device from `ota_0` and clears any prior OTA boot
 selection. If an existing checkout predates this layout, move its generated
