@@ -6,6 +6,8 @@ void settings_page_create(lv_obj_t *parent)
 {
     s_settings_page = lv_obj_create(parent);
     lv_obj_remove_style_all(s_settings_page);
+    // Swallow taps so they don't reach the mic button or no-host handler underneath.
+    lv_obj_set_clickable(s_settings_page, true);
     lv_obj_set_size(s_settings_page, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(s_settings_page, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(s_settings_page, LV_OPA_COVER, 0);
