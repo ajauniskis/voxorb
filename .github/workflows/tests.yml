@@ -24,5 +24,8 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host main/settings.c \
             tests/settings_test.c -o /tmp/voxorb-settings-test
           /tmp/voxorb-settings-test
+          cc -std=c11 -Wall -Wextra -Werror -I tests/host -I main -I main/usb main/usb/usb_host.c \
+            tests/usb_host_test.c -o /tmp/voxorb-usb-host-test
+          /tmp/voxorb-usb-host-test
       - name: Python unit tests
         run: python -B -m unittest discover -s tests -p '*_test.py'

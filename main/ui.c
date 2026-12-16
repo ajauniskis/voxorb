@@ -17,6 +17,7 @@
 #include "settings.h"
 #include "settings_store.h"
 #include "tusb.h"
+#include "usb/usb_host.h"
 
 static const char *TAG = "voxorb_ui";
 
@@ -155,7 +156,7 @@ static void toggle_settings(void)
         lv_display_trigger_activity(lv_obj_get_display(s_main_screen));
     }
     // Closing settings without a host shows the no-host message like a tap would.
-    if (!s_settings_open && !tud_ready()) {
+    if (!s_settings_open && !usb_host_ready()) {
         s_no_host_until_us = esp_timer_get_time() + NO_HOST_DURATION_US;
     }
 }

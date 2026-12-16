@@ -1,5 +1,7 @@
 #include "usb_update.h"
 
+#include "usb_host.h"
+
 #include <assert.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -71,7 +73,6 @@ static_assert(sizeof(status_t) == 112, "update status wire size");
 
 static const char *TAG = "usb_update";
 const char __attribute__((section(".rodata_custom_desc"))) voxorb_ota_compatibility[8] = "VOXOTA01";
-static atomic_uint bus_epoch;
 static uint32_t boot_id;
 static TaskHandle_t boot_check_task;
 static uint8_t request_payload[MAX_CHUNK];
@@ -79,11 +80,6 @@ static uint8_t request_payload[MAX_CHUNK];
 enum { USB_IDLE, USB_UPDATING, USB_RESTARTING };
 static atomic_uint usb_operation;
 #endif
-
-void usb_update_bus_changed(void)
-{
-    atomic_fetch_add_explicit(&bus_epoch, 1, memory_order_relaxed);
-}
 
 static uint8_t ota_state(const esp_partition_t *partition)
 {
@@ -338,7 +334,7 @@ static void update_task(void *arg)
     TickType_t last_data = xTaskGetTickCount();
 
     for (;;) {
-        unsigned current_epoch = atomic_load_explicit(&bus_epoch, memory_order_relaxed);
+        unsigned current_epoch = usb_host_epoch();
         if (!tud_mounted() || epoch != current_epoch ||
             xTaskGetTickCount() - last_data >= pdMS_TO_TICKS(UPLOAD_TIMEOUT_MS)) {
             reset_upload(&upload);
@@ -370,7 +366,7 @@ static void update_task(void *arg)
             if (payload_size < request.size) {
                 continue;
             }
-            if (!tud_mounted() || epoch != atomic_load_explicit(&bus_epoch, memory_order_relaxed)) {
+            if (!tud_mounted() || epoch != usb_host_epoch()) {
                 continue;
             }
             if (request.command == CMD_STATUS && request.size == 0) {

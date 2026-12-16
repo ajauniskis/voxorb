@@ -11,6 +11,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "tusb.h"
+#include "usb_host.h"
 #include "usb_update.h"
 #include "../audio_capture.h"
 #include "../battery.h"
@@ -137,7 +138,7 @@ static bool add_display_state(cJSON *root)
 static bool add_runtime_state(cJSON *root)
 {
     const int64_t now = esp_timer_get_time();
-    const bool host_ready = tud_ready();
+    const usb_host_state_t host = usb_host_state();
     const audio_capture_meter_t meter = audio_capture_meter(now);
     const audio_capture_stats_t stats = audio_capture_stats();
     const battery_status_t battery = battery_status();
@@ -152,17 +153,17 @@ static bool add_runtime_state(cJSON *root)
     return cJSON_AddStringToObject(firmware, "version", version) &&
            cJSON_AddNumberToObject(firmware, "boot_id", usb_update_boot_id()) &&
            cJSON_AddNumberToObject(firmware, "uptime_ms", now / 1000) &&
-           cJSON_AddBoolToObject(usb, "connected", tud_connected()) &&
-           cJSON_AddBoolToObject(usb, "mounted", tud_mounted()) &&
-           cJSON_AddBoolToObject(usb, "suspended", tud_suspended()) &&
-           cJSON_AddBoolToObject(usb, "ready", host_ready) &&
+           cJSON_AddBoolToObject(usb, "connected", host.connected) &&
+           cJSON_AddBoolToObject(usb, "mounted", host.mounted) &&
+           cJSON_AddBoolToObject(usb, "suspended", host.suspended) &&
+           cJSON_AddBoolToObject(usb, "ready", host.ready) &&
            add_optional_bool(usb, "vbus_good", battery.vbus_good) &&
            add_optional_bool(power, "present", battery.present) &&
            add_optional_bool(power, "charging", battery.charging) &&
            add_optional_number(power, "percent", battery.percent) &&
            cJSON_AddBoolToObject(audio, "microphone_ready", s_microphone_ready) &&
            cJSON_AddBoolToObject(audio, "muted", meter.muted) &&
-           cJSON_AddBoolToObject(audio, "streaming", host_ready && meter.streaming) &&
+           cJSON_AddBoolToObject(audio, "streaming", host.ready && meter.streaming) &&
            cJSON_AddBoolToObject(audio, "waiting_for_host_mute", mic_mute_is_waiting()) &&
            cJSON_AddNumberToObject(audio, "peak_pcm", meter.peak) &&
            cJSON_AddNumberToObject(audio, "peak_generation", meter.peak_generation) &&
