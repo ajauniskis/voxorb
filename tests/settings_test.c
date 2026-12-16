@@ -6,6 +6,7 @@
 struct lv_obj_t {
     lv_obj_t *parent;
     bool hidden;
+    bool clickable;
     const char *text;
 };
 
@@ -26,6 +27,7 @@ lv_obj_t *lv_obj_create(lv_obj_t *parent) { return new_object(parent); }
 lv_obj_t *lv_label_create(lv_obj_t *parent) { return new_object(parent); }
 void lv_obj_remove_style_all(lv_obj_t *obj) { (void)obj; }
 void lv_obj_set_size(lv_obj_t *obj, int w, int h) { (void)obj; (void)w; (void)h; }
+void lv_obj_set_clickable(lv_obj_t *obj, bool clickable) { obj->clickable = clickable; }
 void lv_obj_set_style_bg_color(lv_obj_t *obj, lv_color_t color, uint32_t selector)
 {
     (void)obj; (void)color; (void)selector;
@@ -65,6 +67,7 @@ static void test_page_starts_hidden_with_coming_soon_label(void)
     lv_obj_t *screen, *page, *label;
     create_page(&screen, &page, &label);
     assert(page->hidden);
+    assert(page->clickable); // Taps must not fall through to the mic button underneath.
     assert(strcmp(label->text, "Coming soon") == 0);
 }
 

@@ -120,7 +120,7 @@ static void update_screen(void)
         s_no_host_until_us = 0;
     }
     lv_obj_set_hidden(s_main_screen, !host_active);
-    lv_obj_set_hidden(s_no_host, host_active || now >= s_no_host_until_us);
+    lv_obj_set_hidden(s_no_host, s_settings_open || host_active || now >= s_no_host_until_us);
     lv_obj_set_hidden(s_waiting_for_host, !mic_mute_is_waiting());
     update_mic(meter.muted, streaming);
     update_meter(streaming && !meter.muted, now, meter);
@@ -140,6 +140,10 @@ static void toggle_settings(void)
 {
     s_settings_open = !s_settings_open;
     settings_page_set_visible(s_settings_open);
+    // Closing settings without a host shows the no-host message like a tap would.
+    if (!s_settings_open && !tud_ready()) {
+        s_no_host_until_us = esp_timer_get_time() + NO_HOST_DURATION_US;
+    }
 }
 
 static void refresh_screen(lv_timer_t *timer)
