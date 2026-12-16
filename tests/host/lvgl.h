@@ -44,6 +44,7 @@ lv_obj_t *lv_switch_create(lv_obj_t *parent);
 void lv_obj_remove_style_all(lv_obj_t *obj);
 void lv_obj_set_size(lv_obj_t *obj, int w, int h);
 void lv_obj_align(lv_obj_t *obj, lv_align_t align, lv_coord_t x, lv_coord_t y);
+void lv_obj_set_clickable(lv_obj_t *obj, bool clickable);
 void lv_obj_set_style_bg_color(lv_obj_t *obj, lv_color_t color, uint32_t selector);
 void lv_obj_set_style_bg_opa(lv_obj_t *obj, uint8_t opa, uint32_t selector);
 void lv_obj_set_style_text_color(lv_obj_t *obj, lv_color_t color, uint32_t selector);

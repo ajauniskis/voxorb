@@ -12,6 +12,7 @@ struct lv_event_t {
 struct lv_obj_t {
     lv_obj_t *parent;
     bool hidden;
+    bool clickable;
     bool checked;
     char text[32];
     lv_event_cb_t cbs[2];
@@ -47,6 +48,7 @@ lv_obj_t *lv_switch_create(lv_obj_t *parent) { return new_object(parent); }
 void lv_obj_remove_style_all(lv_obj_t *obj) { (void)obj; }
 void lv_obj_set_size(lv_obj_t *obj, int w, int h) { (void)obj; (void)w; (void)h; }
 void lv_obj_align(lv_obj_t *obj, lv_align_t align, lv_coord_t x, lv_coord_t y) { (void)obj; (void)align; (void)x; (void)y; }
+void lv_obj_set_clickable(lv_obj_t *obj, bool clickable) { obj->clickable = clickable; }
 void lv_obj_set_style_bg_color(lv_obj_t *obj, lv_color_t color, uint32_t selector)
 {
     (void)obj; (void)color; (void)selector;
@@ -124,6 +126,7 @@ static void test_page_starts_hidden_and_toggles(void)
     lv_obj_t *screen;
     lv_obj_t *page = create_page(&screen);
     assert(page->hidden);
+    assert(page->clickable); // Taps must not fall through to the mic button underneath.
 
     settings_page_set_visible(true);
     assert(!page->hidden);
