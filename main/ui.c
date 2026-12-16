@@ -14,6 +14,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "mic_mute.h"
+#include "screen_policy.h"
 #include "settings.h"
 #include "settings_store.h"
 #include "tusb.h"
@@ -21,9 +22,6 @@
 
 static const char *TAG = "voxorb_ui";
 
-#define NO_HOST_DURATION_US (3 * 1000 * 1000)
-#define SETTINGS_IDLE_TIMEOUT_MS 10000
-#define METER_WINDOW_US (100 * 1000)
 #define METER_WIDTH 186
 #define COLOR_IDLE 0xA4ADA8
 #define COLOR_STREAMING 0x55E994
@@ -46,12 +44,9 @@ static lv_obj_t *s_battery_slash;
 static lv_obj_t *s_battery_bolt;
 static lv_obj_t *s_battery_numbers[sizeof(battery_text_offsets) / sizeof(battery_text_offsets[0])];
 static lv_obj_t *s_no_host;
-static bool s_settings_open;
-static bool s_settings_touch_down;
-static int64_t s_no_host_until_us;
-static int64_t s_meter_due_us;
-static unsigned s_peak_generation;
-static unsigned s_displayed_window;
+static screen_policy_t s_policy;
+static screen_t s_rendered_screen;
+static bool s_settings_rendered;
 #if CONFIG_VOXORB_USB_CDC_LOG
 static const char *s_displayed_mic_mode;
 #endif
@@ -74,23 +69,19 @@ static void update_mic(bool muted, bool streaming)
     }
 }
 
-static void update_meter(bool enabled, int64_t now, audio_capture_meter_t meter)
+static void update_meter(screen_view_t view)
 {
-    if (!enabled || meter.peak_generation != s_peak_generation) {
+    if (view.clear_meter) {
         lv_bar_set_value(s_meter, 0, LV_ANIM_OFF);
-        s_peak_generation = meter.peak_generation;
-        s_displayed_window = 0;
     }
-    if (!enabled || now < s_meter_due_us || meter.completed_windows == s_displayed_window) {
+    if (!view.show_meter) {
         return;
     }
 
     // A peak of 130 is just below -48 dBFS for signed 16-bit PCM.
-    const int width = meter.peak <= 130 ? 0 :
-        (int)ceilf(METER_WIDTH * (1.0f + 20.0f / 48.0f * log10f(meter.peak / 32768.0f)));
+    const int width = view.peak <= 130 ? 0 :
+        (int)ceilf(METER_WIDTH * (1.0f + 20.0f / 48.0f * log10f(view.peak / 32768.0f)));
     lv_bar_set_value(s_meter, width, LV_ANIM_OFF);
-    s_displayed_window = meter.completed_windows;
-    s_meter_due_us = now + METER_WINDOW_US;
 }
 
 static void update_battery(void)
@@ -123,18 +114,25 @@ static void update_battery(void)
 static void update_screen(void)
 {
     // A bus reset clears TinyUSB's mounted state without an unmount callback.
-    const bool host_active = usb_host_ready();
+    const bool host_ready = usb_host_ready();
     const int64_t now = esp_timer_get_time();
     const audio_capture_meter_t meter = audio_capture_meter(now);
-    const bool streaming = host_active && meter.streaming;
-    if (host_active) {
-        s_no_host_until_us = 0;
+    lv_display_t *display = lv_obj_get_display(s_main_screen);
+    lv_indev_t *touch = bsp_display_get_input_dev();
+    const bool touch_down = touch && lv_indev_get_state(touch) == LV_INDEV_STATE_PRESSED;
+    const screen_view_t view = screen_policy_refresh(&s_policy, now, host_ready, touch_down,
+                                                     lv_display_get_inactive_time(display), meter);
+    s_rendered_screen = view.screen;
+    const bool settings_visible = view.screen == SCREEN_SETTINGS;
+    if (settings_visible != s_settings_rendered) {
+        settings_page_set_visible(settings_visible);
+        s_settings_rendered = settings_visible;
     }
-    lv_obj_set_hidden(s_main_screen, !host_active);
-    lv_obj_set_hidden(s_no_host, s_settings_open || host_active || now >= s_no_host_until_us);
+    lv_obj_set_hidden(s_main_screen, !host_ready);
+    lv_obj_set_hidden(s_no_host, view.screen != SCREEN_NO_HOST);
     lv_obj_set_hidden(s_waiting_for_host, !mic_mute_is_waiting());
-    update_mic(meter.muted, streaming);
-    update_meter(streaming && !meter.muted, now, meter);
+    update_mic(meter.muted, view.streaming);
+    update_meter(view);
     update_battery();
 }
 
@@ -149,15 +147,9 @@ static void light_first_frame(lv_event_t *event)
 
 static void toggle_settings(void)
 {
-    s_settings_open = !s_settings_open;
-    settings_page_set_visible(s_settings_open);
-    if (s_settings_open) {
-        s_settings_touch_down = false;
+    screen_policy_power(&s_policy, esp_timer_get_time(), usb_host_ready());
+    if (s_policy.settings_open) {
         lv_display_trigger_activity(lv_obj_get_display(s_main_screen));
-    }
-    // Closing settings without a host shows the no-host message like a tap would.
-    if (!s_settings_open && !usb_host_ready()) {
-        s_no_host_until_us = esp_timer_get_time() + NO_HOST_DURATION_US;
     }
 }
 
@@ -166,18 +158,6 @@ static void refresh_screen(lv_timer_t *timer)
     (void)timer;
     if (battery_power_key_pressed()) {
         toggle_settings();
-    } else if (s_settings_open) {
-        lv_display_t *display = lv_obj_get_display(s_main_screen);
-        lv_indev_t *touch = bsp_display_get_input_dev();
-        const bool touch_down = touch && lv_indev_get_state(touch) == LV_INDEV_STATE_PRESSED;
-        // LVGL records presses as activity. Include the release of a held touch.
-        if (touch_down || s_settings_touch_down) {
-            lv_display_trigger_activity(display);
-        }
-        s_settings_touch_down = touch_down;
-        if (lv_display_get_inactive_time(display) >= SETTINGS_IDLE_TIMEOUT_MS) {
-            toggle_settings();
-        }
     }
     update_screen();
 }
@@ -207,9 +187,9 @@ bool ui_debug_get_state(ui_debug_state_t *state)
     };
     settings_store_read_saved(&state->saved_boot_muted, &state->saved_rotation);
     if (s_main_screen) {
-        if (s_settings_open) {
+        if (s_rendered_screen == SCREEN_SETTINGS) {
             state->active_screen = "settings";
-        } else if (!lv_obj_is_hidden(s_main_screen)) {
+        } else if (s_rendered_screen == SCREEN_MICROPHONE) {
             state->active_screen = "microphone";
             state->mic_mode = s_displayed_mic_mode;
             state->meter_width = lv_bar_get_value(s_meter);
@@ -219,7 +199,7 @@ bool ui_debug_get_state(ui_debug_state_t *state)
             state->battery_absent = !lv_obj_is_hidden(s_battery_slash);
             state->battery_charging = !lv_obj_is_hidden(s_battery_bolt);
         } else {
-            state->active_screen = lv_obj_is_hidden(s_no_host) ? "blank" : "no_host";
+            state->active_screen = s_rendered_screen == SCREEN_NO_HOST ? "no_host" : "blank";
         }
         bsp_display_unlock();
     }
@@ -300,10 +280,8 @@ static void mute_button_event(lv_event_t *event)
 static void no_host_tap_event(lv_event_t *event)
 {
     (void)event;
-    if (!usb_host_ready()) {
-        s_no_host_until_us = esp_timer_get_time() + NO_HOST_DURATION_US;
-        update_screen();
-    }
+    screen_policy_tap(&s_policy, esp_timer_get_time(), usb_host_ready());
+    update_screen();
 }
 
 // Offsets are from the parent's center.
