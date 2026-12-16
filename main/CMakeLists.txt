@@ -5,7 +5,7 @@ endif()
 
 # TinyUSB calls our tud_descriptor_* callbacks, and the linker would drop those objects from a
 # static archive because nothing references them when it scans main.
-idf_component_register(SRCS ${srcs} PRIV_REQUIRES app_update log esp_timer espressif__tinyusb nvs_flash espressif__esp_lcd_touch
+idf_component_register(SRCS ${srcs} PRIV_REQUIRES app_update json log esp_timer espressif__tinyusb nvs_flash espressif__esp_lcd_touch
                        EMBED_FILES "cues/downstep.pcm" "cues/upstep.pcm" WHOLE_ARCHIVE)
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-u voxorb_ota_compatibility")
 

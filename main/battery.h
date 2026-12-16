@@ -10,7 +10,10 @@ enum {
 
 typedef struct {
     int8_t percent;
-    bool charging;
+    // Independent PMIC readings. Negative means unavailable.
+    int8_t present;
+    int8_t charging;
+    int8_t vbus_good;
 } battery_status_t;
 
 // Starts the background reads on the board's shared I2C bus.

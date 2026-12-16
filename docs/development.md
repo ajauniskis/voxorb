@@ -189,6 +189,48 @@ python tools/voxorb_screen.py --port "$port" battery
 The reply is `absent`, `unavailable`, or a percentage followed by `charging` or
 `idle`. This reads the latest background PMIC sample.
 
+### Read dev device state
+
+Use the dev CDC port with pyserial and close any serial monitor first. Prefer
+the board's `/dev/serial/by-id/` symlink, or use its current `/dev/ttyACM*`
+node. The commands require VoxOrb dev firmware and a USB data connection.
+
+```bash
+python tools/voxorb_state.py --port "$port"
+```
+
+`voxorb_state.py` prints one JSON object with `schema_version` 1. Read
+`firmware.version` for the installed firmware and `firmware.boot_id` for
+the current boot. Other fields are grouped by subsystem.
+
+| Group | Contents |
+|---|---|
+| `ui` | Supported screens, active screen, and the values displayed on the microphone screen. |
+| `settings` | Supported options, current values, and saved boot preferences. |
+| `audio` | Effective mute, streaming, host mute synchronization, microphone readiness, peaks, and capture errors. |
+| `usb` | USB data connection, enumeration and suspend state, and the PMIC's VBUS-good reading. |
+| `battery` | Battery presence, charge percentage, and charging. |
+
+`null` means a reading is unavailable or the field does not apply to the
+active screen. The UI fields describe the latest LVGL state. Live audio and
+power fields are sampled separately, so a change can appear there before the
+next UI refresh. The initial PMIC sample may take a moment after boot.
+
+### Restart the dev device
+
+Use the same dev CDC port and close any serial monitor first.
+
+```bash
+python tools/voxorb_restart.py --port "$port"
+```
+
+`voxorb_restart.py` requests a software reboot without uploading firmware or erasing
+settings. It interrupts any active recording and is rejected during a firmware
+update. The tool waits up to 20 seconds for the same USB serial to answer
+with a new boot ID, even if Linux assigns a different tty node. After a
+timeout, run `voxorb_state.py` to see which boot is running. Errors go to stderr
+and return a nonzero status.
+
 ### Guided ALSA board comparison
 
 Use a single USB-connected VoxOrb with dev firmware. Close other audio

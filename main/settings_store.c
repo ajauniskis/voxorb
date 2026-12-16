@@ -40,15 +40,26 @@ static void save_u8(const char *key, uint8_t value)
     }
 }
 
-static uint8_t load_u8(const char *key, uint8_t fallback)
+static int read_u8(nvs_handle_t handle, const char *key, uint8_t fallback)
 {
-    uint8_t value = fallback;
+    uint8_t value;
+    esp_err_t err = nvs_get_u8(handle, key, &value);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        return fallback;
+    }
+    return err == ESP_OK ? value : -1;
+}
+
+void settings_store_read_saved(int *boot_muted, int *rotation)
+{
     nvs_handle_t handle;
-    if (nvs_open(NAMESPACE, NVS_READONLY, &handle) == ESP_OK) {
-        nvs_get_u8(handle, key, &value); // Missing on first boot, so the fallback stays.
+    esp_err_t err = nvs_open(NAMESPACE, NVS_READONLY, &handle);
+    *boot_muted = *rotation = err == ESP_ERR_NVS_NOT_FOUND ? 0 : -1;
+    if (err == ESP_OK) {
+        *boot_muted = read_u8(handle, "boot_muted", 0);
+        *rotation = read_u8(handle, "rotation", 0);
         nvs_close(handle);
     }
-    return value;
 }
 
 void settings_store_init(void)
@@ -64,8 +75,10 @@ void settings_store_init(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "NVS unavailable (%s); using defaults", esp_err_to_name(err));
     }
-    s_boot_muted = load_u8("boot_muted", 0) != 0;
-    s_rotation = load_u8("rotation", 0) & 3;
+    int boot_muted, rotation;
+    settings_store_read_saved(&boot_muted, &rotation);
+    s_boot_muted = boot_muted > 0;
+    s_rotation = rotation < 0 ? 0 : rotation & 3;
 }
 
 bool settings_store_boot_muted(void)

@@ -49,6 +49,9 @@ static int64_t s_no_host_until_us;
 static int64_t s_meter_due_us;
 static unsigned s_peak_generation;
 static unsigned s_displayed_window;
+#if CONFIG_VOXORB_USB_CDC_LOG
+static const char *s_displayed_mic_mode;
+#endif
 
 static void update_mic(bool muted, bool streaming)
 {
@@ -61,6 +64,9 @@ static void update_mic(bool muted, bool streaming)
         lv_obj_set_style_bg_color(s_mic_stem, color, 0);
         lv_obj_set_style_bg_color(s_mic_base, color, 0);
         lv_obj_set_hidden(s_mic_slash, !muted);
+#if CONFIG_VOXORB_USB_CDC_LOG
+        s_displayed_mic_mode = muted ? "muted" : streaming ? "streaming" : "idle";
+#endif
         last_color = state_color;
     }
 }
@@ -94,11 +100,12 @@ static void update_battery(void)
     }
 
     const bool present = status.percent >= 0;
+    const bool charging = present && status.charging > 0;
     lv_bar_set_value(s_battery_fill, present ? status.percent : 0, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(s_battery_fill,
-                              lv_color_hex(status.charging ? COLOR_STREAMING : COLOR_BATTERY_FILL),
+                              lv_color_hex(charging ? COLOR_STREAMING : COLOR_BATTERY_FILL),
                               LV_PART_INDICATOR);
-    lv_obj_set_hidden(s_battery_bolt, !status.charging);
+    lv_obj_set_hidden(s_battery_bolt, !charging);
     lv_obj_set_hidden(s_battery_slash, status.percent != BATTERY_ABSENT);
     if (present) {
         snprintf(text, sizeof(text), "%u", (unsigned)(uint8_t)status.percent);
@@ -167,6 +174,38 @@ static void read_debug_pointer(lv_indev_t *indev, lv_indev_data_t *data)
     (void)indev;
     data->point = s_debug_point;
     data->state = s_debug_state;
+}
+
+bool ui_debug_get_state(ui_debug_state_t *state)
+{
+    // With no screen, no UI callbacks can change the settings.
+    if (s_main_screen && bsp_display_lock(100) != ESP_OK) {
+        return false;
+    }
+
+    *state = (ui_debug_state_t){
+        .boot_muted = settings_store_boot_muted(),
+        .rotation = settings_store_rotation(),
+    };
+    settings_store_read_saved(&state->saved_boot_muted, &state->saved_rotation);
+    if (s_main_screen) {
+        if (s_settings_open) {
+            state->active_screen = "settings";
+        } else if (!lv_obj_is_hidden(s_main_screen)) {
+            state->active_screen = "microphone";
+            state->mic_mode = s_displayed_mic_mode;
+            state->meter_width = lv_bar_get_value(s_meter);
+            state->waiting_for_host_mute = !lv_obj_is_hidden(s_waiting_for_host);
+            snprintf(state->battery_label, sizeof(state->battery_label), "%s",
+                     lv_label_get_text(s_battery_numbers[0]));
+            state->battery_absent = !lv_obj_is_hidden(s_battery_slash);
+            state->battery_charging = !lv_obj_is_hidden(s_battery_bolt);
+        } else {
+            state->active_screen = lv_obj_is_hidden(s_no_host) ? "blank" : "no_host";
+        }
+        bsp_display_unlock();
+    }
+    return true;
 }
 
 bool ui_debug_power_press(void)
