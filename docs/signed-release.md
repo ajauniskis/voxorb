@@ -21,7 +21,7 @@ From the repo root, set `version` to the exact release tag. The packager builds 
 
 ```bash
 version=0.2.0
-python tools/package_release.py "$version" "$VOXORB_SIGNING_KEY"
+uv run --locked voxorb build package "$version" --signing-key "$VOXORB_SIGNING_KEY"
 sha256sum "build/voxorb-$version-app.bin" "build/voxorb-$version-boot.bin"
 ```
 

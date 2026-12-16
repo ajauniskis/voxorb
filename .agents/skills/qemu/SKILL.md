@@ -14,8 +14,7 @@ Run from the repo root. This QEMU build crashes when the bootloader writes its f
 ```bash
 (
   set -e
-  idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev \
-    -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults" build
+  uv run --locked voxorb build dev
   qemu_dir=$(mktemp -d)
   trap 'rm -rf "$qemu_dir"' EXIT
   (
