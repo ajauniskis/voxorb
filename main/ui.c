@@ -123,7 +123,7 @@ static void update_battery(void)
 static void update_screen(void)
 {
     // A bus reset clears TinyUSB's mounted state without an unmount callback.
-    const bool host_active = tud_ready();
+    const bool host_active = usb_host_ready();
     const int64_t now = esp_timer_get_time();
     const audio_capture_meter_t meter = audio_capture_meter(now);
     const bool streaming = host_active && meter.streaming;
@@ -301,7 +301,7 @@ static void mute_button_event(lv_event_t *event)
 static void no_host_tap_event(lv_event_t *event)
 {
     (void)event;
-    if (!tud_ready()) {
+    if (!usb_host_ready()) {
         s_no_host_until_us = esp_timer_get_time() + NO_HOST_DURATION_US;
         update_screen();
     }
