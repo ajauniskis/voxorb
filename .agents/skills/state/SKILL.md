@@ -7,12 +7,12 @@ description: Read the current screen, settings, battery, mute, audio, and instal
 
 Use this skill when you need to inspect a USB-connected VoxOrb running dev firmware without taking a screenshot.
 
-1. Close any CDC serial monitor. If `python -c 'import serial'` fails, activate the [ESP-IDF environment](../../esp-idf.md) for pyserial.
-2. Run `python -m serial.tools.list_ports -v` to identify the intended VoxOrb. Set `PORT` to its CDC device, ideally its symlink under `/dev/serial/by-id/`.
-3. Run this from the repo root.
+Close any CDC serial monitor, then run the [VoxOrb CLI](../../host-tools.md) directly from the repo root.
 
    ```bash
-   python tools/voxorb_state.py --port "$PORT"
+   uv run --locked voxorb state
    ```
+
+The command discovers the CDC port itself. In a sandbox that cannot see host USB devices, run the state command with the tool's host-access permission (`require_escalated` where supported). If the sandbox reports zero ports, retry the same state command with host access. Use `--port DEVICE` only to select a known device among multiple boards.
 
 The command prints one JSON object. Use `firmware.version` for the installed version, `firmware.boot_id` for the current boot, `ui.active_screen` for the active screen, and `audio.muted` for live mute. Check `settings.current` and `settings.saved` for preference changes and persistence. The `battery` fields distinguish presence, percentage, and charging. `usb.vbus_good` reports valid USB input power. Unknown or inapplicable readings are `null`. Live audio and power can update before the UI, and initial battery telemetry can take a moment after boot.
