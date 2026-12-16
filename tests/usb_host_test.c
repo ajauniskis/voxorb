@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "freertos/task.h"
 #include "usb_host.h"
 
 // Each stub appends one letter, so the test checks the exact order usb_host drives the modules.
@@ -35,6 +36,34 @@ void audio_capture_set_usb_interface_active(bool active, int64_t now_us)
 void mic_mute_wait_for_host(void)
 {
     record('W');
+}
+
+void mic_mute_notify_host(void)
+{
+}
+
+// Records the one task usb_host_start creates. The task body never runs on the host.
+static const char *task_name;
+static uint32_t task_stack;
+static uint32_t task_priority;
+static unsigned tasks_created;
+
+BaseType_t xTaskCreate(TaskFunction_t fn, const char *name, uint32_t stack, void *arg,
+                       uint32_t priority, TaskHandle_t *handle)
+{
+    (void)fn;
+    (void)arg;
+    (void)handle;
+    task_name = name;
+    task_stack = stack;
+    task_priority = priority;
+    ++tasks_created;
+    return pdPASS;
+}
+
+void vTaskDelay(uint32_t ticks)
+{
+    (void)ticks;
 }
 
 int64_t esp_timer_get_time(void)
@@ -82,6 +111,11 @@ static void expect_calls(const char *expected)
 
 int main(void)
 {
+    usb_host_start();
+    assert(tasks_created == 1);
+    assert(strcmp(task_name, "usb_host") == 0);
+    assert(task_stack == 3072 && task_priority == 3);
+
     unsigned epoch = usb_host_epoch();
 
     tud_mount_cb();
