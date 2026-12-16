@@ -3,9 +3,14 @@
 #include <stdatomic.h>
 
 #include "audio_capture.h"
+#include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "mic_mute.h"
 #include "tusb.h"
+
+static const char *TAG = "usb_host";
 
 // The only writer of the USB session. Audio and mute get pushed state from these callbacks.
 static atomic_uint bus_epoch;
@@ -64,6 +69,23 @@ void tud_suspend_cb(bool remote_wakeup_en)
 void tud_resume_cb(void)
 {
     audio_capture_set_usb_host_active(true, esp_timer_get_time());
+}
+
+// Mute cues reach the host from here, not the UI timer, so a busy screen can't delay them.
+static void notify_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        mic_mute_notify_host();
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
+void usb_host_start(void)
+{
+    if (xTaskCreate(notify_task, "usb_host", 3072, NULL, 3, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "Mute notify task failed to start");
+    }
 }
 
 // Called by the UAC component when the microphone alternate setting changes.

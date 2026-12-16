@@ -164,7 +164,6 @@ static void toggle_settings(void)
 static void refresh_screen(lv_timer_t *timer)
 {
     (void)timer;
-    mic_mute_notify_host();
     if (battery_power_key_pressed()) {
         toggle_settings();
     } else if (s_settings_open) {

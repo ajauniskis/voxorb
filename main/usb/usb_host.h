@@ -18,3 +18,5 @@ bool usb_host_ready(void);
 bool usb_host_mounted(void);
 // Bumped on every mount and unmount. OTA drops uploads that straddle a bus change.
 unsigned usb_host_epoch(void);
+// Starts the mute notify task. Call after mic_mute_init().
+void usb_host_start(void);

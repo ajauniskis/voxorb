@@ -11,6 +11,7 @@
 #include "settings_store.h"
 #include "ui.h"
 #include "usb_device_uac.h"
+#include "usb/usb_host.h"
 #include "usb/usb_update.h"
 
 #if CONFIG_VOXORB_USB_CDC_LOG
@@ -119,6 +120,7 @@ void app_main(void)
 
     settings_store_init();
     mic_mute_init();
+    usb_host_start();
 
     // Start USB first so the microphone enumerates even when the codec is absent.
     uac_device_config_t uac = {
