@@ -4,7 +4,7 @@ Baseline for the Waveshare ESP32-S3-Touch-AMOLED-1.75C in [VoxOrb issue #2](http
 
 ## Vendor builds
 
-Use the [VoxOrb ESP-IDF setup](development.md#build-from-a-clean-checkout-on-omarchy-linux) to activate ESP-IDF v5.5.6. Both examples come from [Waveshare commit `c2f5ee1`](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/tree/c2f5ee1bc721417e126f26630eef7ad45d19d56c/examples/esp-idf), at the revision below. The December 6, 2026 builds used Python 3.13.18 and Espressif Xtensa GCC 14.2.0.
+Use the [VoxOrb ESP-IDF setup](../.agents/esp-idf.md) to activate ESP-IDF v5.5.6. Both examples come from [Waveshare commit `c2f5ee1`](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/tree/c2f5ee1bc721417e126f26630eef7ad45d19d56c/examples/esp-idf), at the revision below. The December 6, 2026 builds used Python 3.13.18 and Espressif Xtensa GCC 14.2.0.
 
 ```bash
 git clone https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C.git

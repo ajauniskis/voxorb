@@ -10,6 +10,16 @@
 // The only writer of the USB session. Audio and mute get pushed state from these callbacks.
 static atomic_uint bus_epoch;
 
+usb_host_state_t usb_host_state(void)
+{
+    return (usb_host_state_t){
+        .connected = tud_connected(),
+        .mounted = tud_mounted(),
+        .suspended = tud_suspended(),
+        .ready = tud_ready(),
+    };
+}
+
 bool usb_host_ready(void)
 {
     return tud_ready();

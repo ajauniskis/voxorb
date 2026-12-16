@@ -12,6 +12,7 @@ enum {
     AXP2101_ADDRESS = 0x34,
     AXP2101_STATUS = 0x00,
     AXP2101_BATTERY_PRESENT = 1 << 3,
+    AXP2101_VBUS_GOOD = 1 << 5,
     AXP2101_POWER_STATE_SHIFT = 5,
     AXP2101_CHARGING = 1,
     AXP2101_DISCHARGING = 2,
@@ -23,7 +24,10 @@ enum {
     AXP2101_TIMEOUT_MS = 20,
 };
 
-static _Atomic(battery_status_t) latest = { .percent = BATTERY_UNKNOWN };
+static const battery_status_t unknown = {
+    .percent = BATTERY_UNKNOWN, .present = -1, .charging = -1, .vbus_good = -1,
+};
+static _Atomic(battery_status_t) latest = { .percent = BATTERY_UNKNOWN, .present = -1, .charging = -1, .vbus_good = -1 };
 static _Atomic bool power_key_pressed;
 
 // The PMIC latches the press until we clear it, so a 100 ms poll can't miss a click.
@@ -61,18 +65,25 @@ static battery_status_t read_status(i2c_master_dev_handle_t pmic)
     uint8_t status[2];
     uint8_t percent;
     if (i2c_master_transmit_receive(pmic, &status_reg, 1, status, sizeof(status), AXP2101_TIMEOUT_MS) != ESP_OK) {
-        return (battery_status_t){ .percent = BATTERY_UNKNOWN };
+        return unknown;
     }
-    if (!(status[0] & AXP2101_BATTERY_PRESENT)) {
-        return (battery_status_t){ .percent = BATTERY_ABSENT };
+    battery_status_t sample = unknown;
+    sample.present = (status[0] & AXP2101_BATTERY_PRESENT) != 0;
+    sample.vbus_good = (status[0] & AXP2101_VBUS_GOOD) != 0;
+    if (!sample.present) {
+        sample.percent = BATTERY_ABSENT;
+        sample.charging = 0;
+        return sample;
     }
-    const unsigned power_state = status[1] >> AXP2101_POWER_STATE_SHIFT;
-    if (power_state > AXP2101_DISCHARGING ||
-        i2c_master_transmit_receive(pmic, &percent_reg, 1, &percent, 1, AXP2101_TIMEOUT_MS) != ESP_OK ||
-        percent > 100) {
-        return (battery_status_t){ .percent = BATTERY_UNKNOWN };
+    const unsigned power_state = (status[1] >> AXP2101_POWER_STATE_SHIFT) & 3;
+    if (power_state <= AXP2101_DISCHARGING) {
+        sample.charging = power_state == AXP2101_CHARGING;
+        if (i2c_master_transmit_receive(pmic, &percent_reg, 1, &percent, 1, AXP2101_TIMEOUT_MS) == ESP_OK &&
+            percent <= 100) {
+            sample.percent = percent;
+        }
     }
-    return (battery_status_t){ .percent = percent, .charging = power_state == AXP2101_CHARGING };
+    return sample;
 }
 
 static void poll_battery(void *arg)

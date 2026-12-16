@@ -3,12 +3,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cJSON.h"
+#include "esp_app_desc.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "tusb.h"
+#include "usb_host.h"
+#include "usb_update.h"
+#include "../audio_capture.h"
 #include "../battery.h"
+#include "../mic_mute.h"
 #include "../ui.h"
 
 #define FRAME_START "\0VOXORB1 "
@@ -16,6 +23,7 @@
 
 static vprintf_like_t s_uart_vprintf;
 static SemaphoreHandle_t s_tx_lock;
+static bool s_microphone_ready;
 
 // UART keeps every line. CDC drops lines during a reply or when its FIFO is full.
 static int usb_log_vprintf(const char *fmt, va_list args)
@@ -83,10 +91,140 @@ static bool send_screen(void)
     return ok && send_bytes(SCREEN_END, sizeof(SCREEN_END) - 1);
 }
 
+static bool add_optional_bool(cJSON *object, const char *name, int value)
+{
+    return value < 0 ? cJSON_AddNullToObject(object, name) != NULL
+                     : cJSON_AddBoolToObject(object, name, value != 0) != NULL;
+}
+
+static bool add_optional_number(cJSON *object, const char *name, int value)
+{
+    return value < 0 ? cJSON_AddNullToObject(object, name) != NULL
+                     : cJSON_AddNumberToObject(object, name, value) != NULL;
+}
+
+static bool add_display_state(cJSON *root)
+{
+    cJSON *ui = cJSON_AddObjectToObject(root, "ui");
+    cJSON *settings = cJSON_AddObjectToObject(root, "settings");
+    cJSON *current = cJSON_AddObjectToObject(settings, "current");
+    cJSON *saved = cJSON_AddObjectToObject(settings, "saved");
+    ui_debug_state_t state = {
+        .boot_muted = -1, .rotation = -1, .saved_boot_muted = -1, .saved_rotation = -1,
+    };
+    const bool readable = ui_debug_get_state(&state);
+    const int rotation = state.rotation < 0 ? -1 : state.rotation * 90;
+    const int saved_rotation = state.saved_rotation < 0 ? -1 : (state.saved_rotation & 3) * 90;
+    return cJSON_AddRawToObject(ui, "screens", "[\"microphone\",\"settings\",\"no_host\",\"blank\"]") &&
+           (state.active_screen ? cJSON_AddStringToObject(ui, "active_screen", state.active_screen)
+                                : cJSON_AddNullToObject(ui, "active_screen")) &&
+           cJSON_AddBoolToObject(ui, "readable", readable) &&
+           (state.mic_mode ? cJSON_AddStringToObject(ui, "mic_mode", state.mic_mode)
+                           : cJSON_AddNullToObject(ui, "mic_mode")) &&
+           add_optional_number(ui, "meter_width_px", state.mic_mode ? state.meter_width : -1) &&
+           add_optional_bool(ui, "waiting_for_host_mute", state.mic_mode ? state.waiting_for_host_mute : -1) &&
+           (state.mic_mode ? cJSON_AddStringToObject(ui, "battery_label", state.battery_label)
+                           : cJSON_AddNullToObject(ui, "battery_label")) &&
+           add_optional_bool(ui, "battery_absent_icon", state.mic_mode ? state.battery_absent : -1) &&
+           add_optional_bool(ui, "battery_charging_icon", state.mic_mode ? state.battery_charging : -1) &&
+           cJSON_AddRawToObject(settings, "options",
+                                "{\"boot_muted\":[false,true],\"rotation_degrees\":[0,90,180,270]}") &&
+           add_optional_bool(current, "boot_muted", state.boot_muted) &&
+           add_optional_number(current, "rotation_degrees", rotation) &&
+           add_optional_bool(saved, "boot_muted", state.saved_boot_muted) &&
+           add_optional_number(saved, "rotation_degrees", saved_rotation);
+}
+
+static bool add_runtime_state(cJSON *root)
+{
+    const int64_t now = esp_timer_get_time();
+    const usb_host_state_t host = usb_host_state();
+    const audio_capture_meter_t meter = audio_capture_meter(now);
+    const audio_capture_stats_t stats = audio_capture_stats();
+    const battery_status_t battery = battery_status();
+    const esp_app_desc_t *app = esp_app_get_description();
+    char version[sizeof(app->version) + 1] = {0};
+    memcpy(version, app->version, sizeof(app->version));
+
+    cJSON *firmware = cJSON_AddObjectToObject(root, "firmware");
+    cJSON *usb = cJSON_AddObjectToObject(root, "usb");
+    cJSON *power = cJSON_AddObjectToObject(root, "battery");
+    cJSON *audio = cJSON_AddObjectToObject(root, "audio");
+    return cJSON_AddStringToObject(firmware, "version", version) &&
+           cJSON_AddNumberToObject(firmware, "boot_id", usb_update_boot_id()) &&
+           cJSON_AddNumberToObject(firmware, "uptime_ms", now / 1000) &&
+           cJSON_AddBoolToObject(usb, "connected", host.connected) &&
+           cJSON_AddBoolToObject(usb, "mounted", host.mounted) &&
+           cJSON_AddBoolToObject(usb, "suspended", host.suspended) &&
+           cJSON_AddBoolToObject(usb, "ready", host.ready) &&
+           add_optional_bool(usb, "vbus_good", battery.vbus_good) &&
+           add_optional_bool(power, "present", battery.present) &&
+           add_optional_bool(power, "charging", battery.charging) &&
+           add_optional_number(power, "percent", battery.percent) &&
+           cJSON_AddBoolToObject(audio, "microphone_ready", s_microphone_ready) &&
+           cJSON_AddBoolToObject(audio, "muted", meter.muted) &&
+           cJSON_AddBoolToObject(audio, "streaming", host.ready && meter.streaming) &&
+           cJSON_AddBoolToObject(audio, "waiting_for_host_mute", mic_mute_is_waiting()) &&
+           cJSON_AddNumberToObject(audio, "peak_pcm", meter.peak) &&
+           cJSON_AddNumberToObject(audio, "peak_generation", meter.peak_generation) &&
+           cJSON_AddNumberToObject(audio, "completed_windows", meter.completed_windows) &&
+           cJSON_AddNumberToObject(audio, "underrun_frames", stats.underrun_frames) &&
+           cJSON_AddNumberToObject(audio, "overrun_frames", stats.overrun_frames) &&
+           cJSON_AddNumberToObject(audio, "read_failures", stats.read_failures);
+}
+
+static bool send_dev_header(const char *token, const char *response)
+{
+    char header[64] = FRAME_START;
+    const size_t prefix = sizeof(FRAME_START) - 1;
+    const int n = snprintf(header + prefix, sizeof(header) - prefix, "%s %s\n", token, response);
+    return n > 0 && (size_t)n < sizeof(header) - prefix && send_bytes(header, prefix + n);
+}
+
+static bool send_state(const char *token)
+{
+    cJSON *root = cJSON_CreateObject();
+    char *json = NULL;
+    if (cJSON_AddNumberToObject(root, "schema_version", 1) &&
+        add_display_state(root) && add_runtime_state(root)) {
+        json = cJSON_PrintUnformatted(root);
+    }
+    cJSON_Delete(root);
+    if (!json) {
+        return send_dev_header(token, "ERROR state unavailable");
+    }
+
+    char response[24];
+    const size_t length = strlen(json);
+    const int n = snprintf(response, sizeof(response), "STATE %zu", length);
+    const bool ok = n > 0 && (size_t)n < sizeof(response) &&
+                    send_dev_header(token, response) && send_bytes(json, length);
+    cJSON_free(json);
+    return ok;
+}
+
+static bool valid_token(const char *token)
+{
+    return strlen(token) == 8 && strspn(token, "0123456789abcdef") == 8;
+}
+
 static bool run_command(const char *command)
 {
     if (strcmp(command, "screen") == 0) {
         return send_screen();
+    }
+
+    if (strncmp(command, "state ", 6) == 0 && valid_token(command + 6)) {
+        return send_state(command + 6);
+    }
+
+    if (strncmp(command, "restart ", 8) == 0 && valid_token(command + 8)) {
+        if (!usb_update_reserve_restart()) {
+            return send_dev_header(command + 8, "ERROR firmware update in progress");
+        }
+        send_dev_header(command + 8, "OK");
+        vTaskDelay(pdMS_TO_TICKS(100));
+        usb_restart_after_disconnect();
     }
 
     if (strcmp(command, "battery") == 0) {
@@ -103,7 +241,7 @@ static bool run_command(const char *command)
         char reply[40] = FRAME_START;
         const size_t prefix = sizeof(FRAME_START) - 1;
         const int n = snprintf(reply + prefix, sizeof(reply) - prefix, "BATTERY %d %s\n",
-                               status.percent, status.charging ? "charging" : "idle");
+                               status.percent, status.charging > 0 ? "charging" : "idle");
         return n > 0 && (size_t)n < sizeof(reply) - prefix && send_bytes(reply, prefix + n);
     }
 
@@ -169,8 +307,9 @@ static void usb_debug_task(void *arg)
     }
 }
 
-void usb_debug_start(void)
+void usb_debug_start(bool microphone_ready)
 {
+    s_microphone_ready = microphone_ready;
     // Snapshot renders LVGL widgets on this task, with the same stack budget as the BSP renderer.
     if (s_tx_lock && xTaskCreate(usb_debug_task, "usb_debug", 8 * 1024, NULL, 2, NULL) != pdPASS) {
         ESP_LOGE("usb_debug", "Failed to start CDC command task");

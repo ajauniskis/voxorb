@@ -11,6 +11,8 @@ static char calls[16];
 static unsigned call_count;
 static bool ready_answer = true;
 static bool mounted_answer = true;
+static bool connected_answer = true;
+static bool suspended_answer = false;
 
 static void record(char c)
 {
@@ -48,6 +50,16 @@ bool tud_ready(void)
 bool tud_mounted(void)
 {
     return mounted_answer;
+}
+
+bool tud_connected(void)
+{
+    return connected_answer;
+}
+
+bool tud_suspended(void)
+{
+    return suspended_answer;
 }
 
 void tud_mount_cb(void);
@@ -97,6 +109,12 @@ int main(void)
     assert(usb_host_mounted());
     ready_answer = true;
     assert(usb_host_ready());
+
+    // The debug report reads all four flags in one snapshot.
+    suspended_answer = true;
+    usb_host_state_t state = usb_host_state();
+    assert(state.connected && state.mounted && state.suspended && state.ready);
+    suspended_answer = false;
 
     return 0;
 }

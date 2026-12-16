@@ -4,28 +4,17 @@
 
 The starter targets the Waveshare ESP32-S3-Touch-AMOLED-1.75C. The build pins ESP-IDF **v5.5.6** and the official Waveshare BSP **3.0.1**. ESP-IDF Component Manager reads the committed `dependencies.lock` to select the resolved transitive dependencies. [ESP-IDF v5.5.6](https://github.com/espressif/esp-idf/releases/tag/v5.5.6), [Waveshare BSP 3.0.1](https://components.espressif.com/components/waveshare/esp32_s3_touch_amoled_1_75c/versions/3.0.1/readme).
 
-Install the host tools if needed. Use Bash for setup and activation. On Omarchy 4.6.0, use Python 3.13 for ESP-IDF alongside the system Python 3.14. [Espressif's Linux setup guide](https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32s3/get-started/linux-macos-setup.html).
+Install and activate the [pinned ESP-IDF environment](../.agents/esp-idf.md) in Bash. On Omarchy 4.6.0, ESP-IDF uses Python 3.13 alongside the system Python 3.14. [Espressif's Linux setup guide](https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32s3/get-started/linux-macos-setup.html).
 
 ```bash
-sudo pacman -S --needed git cmake ninja flex bison pkgconf libusb uv
-uv python install --no-bin 3.13.18
-export PATH="$(dirname "$(uv python find --managed-python 3.13.18)"):$PATH"
-
-mkdir -p "$HOME/esp"
-git clone --branch v5.5.6 --recurse-submodules \
-  https://github.com/espressif/esp-idf.git "$HOME/esp/esp-idf-v5.5.6"
-"$HOME/esp/esp-idf-v5.5.6/install.sh" esp32s3
-source "$HOME/esp/esp-idf-v5.5.6/export.sh"
-
 git clone https://github.com/ajauniskis/voxorb.git
 cd voxorb
-idf.py --version
 idf.py build
 ```
 
 The build produces the unsigned release app `build/voxorb.bin` and
 `build/voxorb.elf`. For distributable firmware, follow
-[Signed release artifacts](signed-release.md). The app entry point starts the USB microphone and, when the codec is present, ES7210 capture. From a new shell, set the Python `PATH` as above and source `export.sh` again before building.
+[Signed release artifacts](signed-release.md). The app entry point starts the USB microphone and, when the codec is present, ES7210 capture. Activate ESP-IDF again before building from a new shell.
 
 ## Build configs
 
@@ -188,6 +177,48 @@ python tools/voxorb_screen.py --port "$port" battery
 
 The reply is `absent`, `unavailable`, or a percentage followed by `charging` or
 `idle`. This reads the latest background PMIC sample.
+
+### Read dev device state
+
+Use the dev CDC port with pyserial and close any serial monitor first. Prefer
+the board's `/dev/serial/by-id/` symlink, or use its current `/dev/ttyACM*`
+node. The commands require VoxOrb dev firmware and a USB data connection.
+
+```bash
+python tools/voxorb_state.py --port "$port"
+```
+
+`voxorb_state.py` prints one JSON object with `schema_version` 1. Read
+`firmware.version` for the installed firmware and `firmware.boot_id` for
+the current boot. Other fields are grouped by subsystem.
+
+| Group | Contents |
+|---|---|
+| `ui` | Supported screens, active screen, and the values displayed on the microphone screen. |
+| `settings` | Supported options, current values, and saved boot preferences. |
+| `audio` | Effective mute, streaming, host mute synchronization, microphone readiness, peaks, and capture errors. |
+| `usb` | USB data connection, enumeration and suspend state, and the PMIC's VBUS-good reading. |
+| `battery` | Battery presence, charge percentage, and charging. |
+
+`null` means a reading is unavailable or the field does not apply to the
+active screen. The UI fields describe the latest LVGL state. Live audio and
+power fields are sampled separately, so a change can appear there before the
+next UI refresh. The initial PMIC sample may take a moment after boot.
+
+### Restart the dev device
+
+Use the same dev CDC port and close any serial monitor first.
+
+```bash
+python tools/voxorb_restart.py --port "$port"
+```
+
+`voxorb_restart.py` requests a software reboot without uploading firmware or erasing
+settings. It interrupts any active recording and is rejected during a firmware
+update. The tool waits up to 20 seconds for the same USB serial to answer
+with a new boot ID, even if Linux assigns a different tty node. After a
+timeout, run `voxorb_state.py` to see which boot is running. Errors go to stderr
+and return a nonzero status.
 
 ### Guided ALSA board comparison
 

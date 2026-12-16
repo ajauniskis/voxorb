@@ -1,31 +1,54 @@
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "settings.h"
+#include "settings_store.h"
+
+struct lv_event_t {
+    lv_obj_t *target;
+};
 
 struct lv_obj_t {
     lv_obj_t *parent;
     bool hidden;
-    const char *text;
+    bool clickable;
+    bool checked;
+    char text[32];
+    lv_event_cb_t cbs[2];
+    uint32_t codes[2];
+    unsigned cb_count;
 };
 
 const lv_font_t lv_font_montserrat_28 = {0};
 
-static lv_obj_t objects[4];
+// Settings store stand-ins, so the page logic runs without NVS or the display.
+static bool stub_boot_muted;
+static uint8_t stub_rotation;
+bool settings_store_boot_muted(void) { return stub_boot_muted; }
+void settings_store_set_boot_muted(bool muted) { stub_boot_muted = muted; }
+uint8_t settings_store_rotation(void) { return stub_rotation; }
+void settings_store_set_rotation(uint8_t quarter_turns) { stub_rotation = quarter_turns & 3; }
+
+static lv_obj_t objects[16];
 static unsigned object_count;
 
 static lv_obj_t *new_object(lv_obj_t *parent)
 {
     assert(object_count < sizeof(objects) / sizeof(objects[0]));
     lv_obj_t *obj = &objects[object_count++];
+    memset(obj, 0, sizeof(*obj));
     obj->parent = parent;
     return obj;
 }
 
 lv_obj_t *lv_obj_create(lv_obj_t *parent) { return new_object(parent); }
 lv_obj_t *lv_label_create(lv_obj_t *parent) { return new_object(parent); }
+lv_obj_t *lv_switch_create(lv_obj_t *parent) { return new_object(parent); }
 void lv_obj_remove_style_all(lv_obj_t *obj) { (void)obj; }
 void lv_obj_set_size(lv_obj_t *obj, int w, int h) { (void)obj; (void)w; (void)h; }
+void lv_obj_align(lv_obj_t *obj, lv_align_t align, lv_coord_t x, lv_coord_t y) { (void)obj; (void)align; (void)x; (void)y; }
+void lv_obj_set_clickable(lv_obj_t *obj, bool clickable) { obj->clickable = clickable; }
 void lv_obj_set_style_bg_color(lv_obj_t *obj, lv_color_t color, uint32_t selector)
 {
     (void)obj; (void)color; (void)selector;
@@ -43,50 +66,117 @@ void lv_obj_set_style_text_font(lv_obj_t *obj, const lv_font_t *font, uint32_t s
     (void)obj; (void)font; (void)selector;
 }
 void lv_obj_set_hidden(lv_obj_t *obj, bool hidden) { obj->hidden = hidden; }
-void lv_obj_center(lv_obj_t *obj) { (void)obj; }
-void lv_label_set_text_static(lv_obj_t *label, const char *text) { label->text = text; }
+void lv_obj_add_state(lv_obj_t *obj, uint32_t state)
+{
+    if (state == LV_STATE_CHECKED) {
+        obj->checked = true;
+    }
+}
+bool lv_obj_has_state(const lv_obj_t *obj, uint32_t state)
+{
+    return state == LV_STATE_CHECKED && obj->checked;
+}
+void lv_obj_invalidate(lv_obj_t *obj) { (void)obj; }
+void lv_obj_add_event_cb(lv_obj_t *obj, lv_event_cb_t cb, uint32_t code, void *user_data)
+{
+    (void)user_data;
+    assert(obj->cb_count < 2);
+    obj->cbs[obj->cb_count] = cb;
+    obj->codes[obj->cb_count++] = code;
+}
+lv_obj_t *lv_event_get_target_obj(lv_event_t *event) { return event->target; }
+void lv_label_set_text(lv_obj_t *label, const char *text) { snprintf(label->text, sizeof(label->text), "%s", text); }
+void lv_label_set_text_static(lv_obj_t *label, const char *text) { lv_label_set_text(label, text); }
 lv_color_t lv_color_black(void) { return (lv_color_t){0}; }
 lv_color_t lv_color_white(void) { return (lv_color_t){0xFFFFFF}; }
+lv_color_t lv_color_hex(uint32_t hex) { return (lv_color_t){hex}; }
 
-// settings_page_create() makes the page first and its label second.
-static void create_page(lv_obj_t **screen, lv_obj_t **page, lv_obj_t **label)
+// Object order inside settings_page_create(), after the screen at index 0: page, title, boot row,
+// boot label, switch, rotation row, rotation label, rotation value.
+enum {
+    PAGE = 1,
+    SWITCH = 5,
+    ROTATION_ROW = 6,
+    ROTATION_VALUE = 8,
+};
+
+static lv_obj_t *create_page(lv_obj_t **screen)
 {
     object_count = 0;
     *screen = new_object(NULL);
     settings_page_create(*screen);
-    *page = &objects[1];
-    *label = &objects[2];
-    assert((*page)->parent == *screen);
-    assert((*label)->parent == *page);
+    assert(objects[PAGE].parent == *screen);
+    return &objects[PAGE];
 }
 
-static void test_page_starts_hidden_with_coming_soon_label(void)
+static void fire(lv_obj_t *obj, uint32_t code)
 {
-    lv_obj_t *screen, *page, *label;
-    create_page(&screen, &page, &label);
+    for (unsigned i = 0; i < obj->cb_count; ++i) {
+        if (obj->codes[i] == code) {
+            lv_event_t event = {.target = obj};
+            obj->cbs[i](&event);
+            return;
+        }
+    }
+    assert(0 && "no callback for event");
+}
+
+static void test_page_starts_hidden_and_toggles(void)
+{
+    lv_obj_t *screen;
+    lv_obj_t *page = create_page(&screen);
     assert(page->hidden);
-    assert(strcmp(label->text, "Coming soon") == 0);
-}
-
-static void test_show_and_hide_toggle_page(void)
-{
-    lv_obj_t *screen, *page, *label;
-    create_page(&screen, &page, &label);
+    assert(page->clickable); // Taps must not fall through to the mic button underneath.
 
     settings_page_set_visible(true);
     assert(!page->hidden);
-    assert(!label->hidden);
-
     settings_page_set_visible(false);
     assert(page->hidden);
+}
 
-    settings_page_set_visible(true);
-    assert(!page->hidden);
+static void test_boot_switch_saves_its_state(void)
+{
+    lv_obj_t *screen;
+    create_page(&screen);
+    stub_boot_muted = false;
+
+    objects[SWITCH].checked = true;
+    fire(&objects[SWITCH], LV_EVENT_VALUE_CHANGED);
+    assert(stub_boot_muted);
+
+    objects[SWITCH].checked = false;
+    fire(&objects[SWITCH], LV_EVENT_VALUE_CHANGED);
+    assert(!stub_boot_muted);
+}
+
+static void test_rotation_tap_cycles_and_shows_angle(void)
+{
+    lv_obj_t *screen;
+    create_page(&screen);
+    stub_rotation = 0;
+
+    const char *expected[] = {"90°", "180°", "270°", "0°"};
+    for (unsigned i = 0; i < 4; ++i) {
+        fire(&objects[ROTATION_ROW], LV_EVENT_CLICKED);
+        assert(stub_rotation == (i + 1) % 4);
+        assert(strncmp(objects[ROTATION_VALUE].text, expected[i], strlen(expected[i])) == 0);
+    }
+}
+
+static void test_zero_touch_flags_match_bsp_and_180_is_identity(void)
+{
+    const settings_touch_flags_t zero = settings_touch_flags(0);
+    assert(!zero.swap_xy && zero.mirror_x && zero.mirror_y);
+
+    const settings_touch_flags_t half = settings_touch_flags(2);
+    assert(!half.swap_xy && !half.mirror_x && !half.mirror_y);
 }
 
 int main(void)
 {
-    test_page_starts_hidden_with_coming_soon_label();
-    test_show_and_hide_toggle_page();
+    test_page_starts_hidden_and_toggles();
+    test_boot_switch_saves_its_state();
+    test_rotation_tap_cycles_and_shows_angle();
+    test_zero_touch_flags_match_bsp_and_180_is_identity();
     return 0;
 }

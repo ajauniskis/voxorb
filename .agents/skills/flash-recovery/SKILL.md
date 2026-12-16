@@ -1,26 +1,23 @@
 ---
 name: flash-recovery
-description: Update VoxOrb over USB, provision its flash layout, or recover the Waveshare ESP32-S3-Touch-AMOLED-1.75C through ROM download mode.
+description: Flash or recover VoxOrb, diagnose a failed flash, or change its native USB interface.
 ---
 
 # Flash and recover VoxOrb
 
-Use this skill when flashing the VoxOrb board, diagnosing a failed flash, or changing the native USB interface. Read [the firmware setup](../../../docs/development.md#build-from-a-clean-checkout-on-omarchy-linux) first.
-
-The VoxOrb firmware runs TinyUSB on the native USB port. Every build logs on UART0 (test pads `TP5` and `TP6`, see the [firmware setup](../../../docs/development.md#usb-microphone)). The dev build (`sdkconfig.dev.defaults`) also adds a CDC serial port for logs, see [dev build with logs](../../../docs/development.md#dev-build-with-logs). Use ROM download mode to provision the partition layout or recover a unit. An installed updater-capable unit can use the [USB update procedure](../../../INSTALL.md).
+The VoxOrb firmware runs TinyUSB on native USB. Every build logs on UART0 at 115200 8N1. The V1.0 schematic shows UART TX on `TP6` and RX on `TP5`. Verify the pads for the attached revision before connecting a 3.3 V USB-UART adapter. The dev build also exposes CDC logs over native USB.
 
 ## Update or flash
 
-1. Confirm the attached board is the Waveshare ESP32-S3-Touch-AMOLED-1.75C. In Bash, activate the pinned ESP-IDF environment as documented in the firmware setup, then build the dev build. During development, flash the dev build so CDC logs work. Use the command in [dev build with logs](../../../docs/development.md#dev-build-with-logs):
+1. Confirm the attached board is the Waveshare ESP32-S3-Touch-AMOLED-1.75C. Use the [VoxOrb CLI](../../host-tools.md) to build development firmware with CDC logs.
 
    ```bash
-   idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev \
-     -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults" build
+   uv run --locked voxorb build dev
    ```
 
-   Shipped (non-dev) builds use plain `idf.py build`. They have the composite descriptors without the CDC port. Do not flash a non-dev build during development.
+   Shipped builds use `uv run --locked voxorb build release`. They have composite descriptors without the CDC port. Do not flash a non-dev build during development.
 
-2. Check `python tools/voxorb_update.py list` using [the Linux USB updater setup](../../../INSTALL.md#update-over-usb-on-linux). For an installed dev board that reports **USB updater**, upload `build-dev/voxorb.bin` with that tool and wait for **Boot confirmed**. For a shipped board, use its signed release app as described in the same guide. Resolve access errors before choosing a recovery path.
+2. Check `uv run --locked voxorb update list` using [the Linux USB updater setup](../../../INSTALL.md#update-over-usb-on-linux). For an installed dev board that reports **USB updater**, upload `build-dev/voxorb.bin` with `voxorb update upload` and wait for **Boot confirmed**. For a shipped board, use its signed release app as described in the same guide. Resolve access errors before choosing a recovery path.
 3. For initial provisioning, partition layout changes, or a device that cannot use the updater, enter ROM download mode below and confirm the ROM port with esptool. Set `PORT` to the detected `/dev/serial/by-id/` symlink when available, or the current `/dev/ttyACM*` node. Check read and write access from the process that will flash it, then flash:
 
    ```bash
@@ -64,7 +61,7 @@ Use ROM mode for initial provisioning, partition layout changes, or recovery whe
 
    ```bash
    lsusb -d 303a:
-   python -m serial.tools.list_ports -v
+   uv run --locked python -m serial.tools.list_ports -v '303A'
    ```
 
    On the rev1.1 board, ROM mode enumerates as `303a:1001` (`Espressif USB JTAG/serial debug unit`) and creates `/dev/ttyACM0` with Linux `cdc_acm`. Confirm ROM mode with esptool rather than `lsusb` alone, because `303a:1001` is also the identity of the board's USB-Serial/JTAG controller.

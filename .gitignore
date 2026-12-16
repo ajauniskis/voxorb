@@ -5,3 +5,7 @@
 .backup
 /build-dev/
 /sdkconfig.dev
+
+/.venv/
+__pycache__/
+/*.egg-info/

@@ -1,6 +1,6 @@
 # Signed release artifacts
 
-Build releases from the tagged source with the [pinned ESP-IDF environment](development.md#build-from-a-clean-checkout-on-omarchy-linux). The release firmware uses ESP-IDF app signature verification on USB updates. It trusts the RSA-3072 signer of the running image. Hardware Secure Boot and eFuse provisioning stay disabled, so BOOT can install a different signing lineage or an unsigned dev build.
+Build releases from the tagged source with the [pinned ESP-IDF environment](../.agents/esp-idf.md). The release firmware uses ESP-IDF app signature verification on USB updates. It trusts the RSA-3072 signer of the running image. Hardware Secure Boot and eFuse provisioning stay disabled, so BOOT can install a different signing lineage or an unsigned dev build.
 
 ## Signing key
 
@@ -21,7 +21,7 @@ From the repo root, set `version` to the exact release tag. The packager builds 
 
 ```bash
 version=0.2.0
-python tools/package_release.py "$version" "$VOXORB_SIGNING_KEY"
+uv run --locked voxorb build package "$version" --signing-key "$VOXORB_SIGNING_KEY"
 sha256sum "build/voxorb-$version-app.bin" "build/voxorb-$version-boot.bin"
 ```
 
