@@ -3,6 +3,7 @@
 #include "usb_host.h"
 
 #include <assert.h>
+#include <stdatomic.h>
 #include <string.h>
 
 #include "esp_app_desc.h"
