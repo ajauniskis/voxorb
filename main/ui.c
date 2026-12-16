@@ -21,6 +21,7 @@
 static const char *TAG = "voxorb_ui";
 
 #define NO_HOST_DURATION_US (3 * 1000 * 1000)
+#define SETTINGS_IDLE_TIMEOUT_MS 10000
 #define METER_WINDOW_US (100 * 1000)
 #define METER_WIDTH 186
 #define COLOR_IDLE 0xA4ADA8
@@ -45,6 +46,7 @@ static lv_obj_t *s_battery_bolt;
 static lv_obj_t *s_battery_numbers[sizeof(battery_text_offsets) / sizeof(battery_text_offsets[0])];
 static lv_obj_t *s_no_host;
 static bool s_settings_open;
+static bool s_settings_touch_down;
 static int64_t s_no_host_until_us;
 static int64_t s_meter_due_us;
 static unsigned s_peak_generation;
@@ -148,6 +150,10 @@ static void toggle_settings(void)
 {
     s_settings_open = !s_settings_open;
     settings_page_set_visible(s_settings_open);
+    if (s_settings_open) {
+        s_settings_touch_down = false;
+        lv_display_trigger_activity(lv_obj_get_display(s_main_screen));
+    }
     // Closing settings without a host shows the no-host message like a tap would.
     if (!s_settings_open && !tud_ready()) {
         s_no_host_until_us = esp_timer_get_time() + NO_HOST_DURATION_US;
@@ -160,6 +166,18 @@ static void refresh_screen(lv_timer_t *timer)
     mic_mute_notify_host();
     if (battery_power_key_pressed()) {
         toggle_settings();
+    } else if (s_settings_open) {
+        lv_display_t *display = lv_obj_get_display(s_main_screen);
+        lv_indev_t *touch = bsp_display_get_input_dev();
+        const bool touch_down = touch && lv_indev_get_state(touch) == LV_INDEV_STATE_PRESSED;
+        // LVGL records presses as activity. Include the release of a held touch.
+        if (touch_down || s_settings_touch_down) {
+            lv_display_trigger_activity(display);
+        }
+        s_settings_touch_down = touch_down;
+        if (lv_display_get_inactive_time(display) >= SETTINGS_IDLE_TIMEOUT_MS) {
+            toggle_settings();
+        }
     }
     update_screen();
 }
