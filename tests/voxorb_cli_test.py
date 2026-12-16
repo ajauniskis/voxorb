@@ -1,3 +1,5 @@
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -5,6 +7,16 @@ import voxorb_cli as cli
 
 
 class CliTests(unittest.TestCase):
+    def test_build_rejects_stale_generated_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "build-dev/config/sdkconfig.json"
+            config.parent.mkdir(parents=True)
+            config.write_text('{"VOXORB_USB_CDC_LOG": true}')
+            with patch.object(cli, "ROOT", root), patch.object(cli.subprocess, "call", return_value=0):
+                with self.assertRaisesRegex(ValueError, "BOOTLOADER_APP_ROLLBACK_ENABLE"):
+                    cli.build(["dev"])
+
     def test_auto_selects_unique_port(self):
         with patch.object(cli, "device_ports", return_value=["/dev/ttyACM0"]), \
                 patch.object(cli, "run_tool", return_value=0) as run:

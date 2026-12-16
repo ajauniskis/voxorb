@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 from serial.tools import list_ports
+from tools.build_config import check_build_config
 
 ROOT = Path(__file__).resolve().parent
 USB_ID = (0x303A, 0x564F)
@@ -89,7 +90,11 @@ def build(args):
     with tempfile.TemporaryDirectory(prefix="voxorb-uv-") as cache:
         env = os.environ.copy()
         env.setdefault("UV_CACHE_DIR", cache)
-        return subprocess.call(["bash", "-c", IDF_SHELL, "voxorb-build", *command], cwd=ROOT, env=env)
+        result = subprocess.call(["bash", "-c", IDF_SHELL, "voxorb-build", *command], cwd=ROOT, env=env)
+        if result == 0 and options.target != "package":
+            directory = "build-dev" if options.target == "dev" else "build"
+            check_build_config(ROOT / directory / "config/sdkconfig.json", options.target)
+        return result
 
 
 def main(argv=None):

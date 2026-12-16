@@ -51,6 +51,13 @@ errors exit with status 1. If a transfer is interrupted before activation,
 wait five seconds and retry the full upload. If the board stays unavailable,
 use BOOT recovery.
 
+The firmware currently running on the board writes the OTA selection metadata
+when you activate an update. A warning about undefined OTA state can indicate
+that rollback was disabled in that firmware. The new app may boot while the
+uploader exits with status 4. Check the running version before retrying.
+For recovery, install the matching BOOT image using the steps below. It includes
+the bootloader and initial OTA metadata as well as the app.
+
 ## Install manually on Linux
 
 ### 1. Download the firmware

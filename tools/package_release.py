@@ -10,6 +10,11 @@ import subprocess
 import sys
 import tempfile
 
+if __package__:
+    from .build_config import check_build_config
+else:
+    from build_config import check_build_config
+
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
@@ -30,14 +35,7 @@ def package(version, key_path, idf_path):
     subprocess.run([python, idf_path / "tools/idf.py", "-D", f"PROJECT_VER={version}",
                     "-D", f"SDKCONFIG={BUILD / 'sdkconfig.release'}", "build"], cwd=ROOT, check=True)
     config = json.loads((BUILD / "config/sdkconfig.json").read_text())
-    if (not config.get("SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT")
-            or not config.get("SECURE_SIGNED_APPS_RSA_SCHEME")
-            or not config.get("BOOTLOADER_APP_ROLLBACK_ENABLE")
-            or any(config.get(option) for option in (
-                "SECURE_BOOT", "SECURE_FLASH_ENC_ENABLED", "BOOTLOADER_APP_ANTI_ROLLBACK",
-                "SECURE_BOOT_BUILD_SIGNED_BINARIES", "VOXORB_USB_CDC_LOG",
-            ))):
-        raise ValueError("Release config is invalid. Regenerate build/sdkconfig.release from sdkconfig.defaults")
+    check_build_config(BUILD / "config/sdkconfig.json", "release")
 
     manifest = json.loads((BUILD / "flasher_args.json").read_text())
     flash_files = {int(offset, 0): BUILD / filename

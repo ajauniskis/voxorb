@@ -14,3 +14,4 @@ voxorb = "voxorb_cli:main"
 
 [tool.setuptools]
 py-modules = ["voxorb_cli"]
+packages = ["tools"]

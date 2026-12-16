@@ -170,6 +170,8 @@ class VoxOrbUpdateTest(unittest.TestCase):
                                0x500000, boot_id, app_version, app_sha * 32, other_sha * 32)
 
         before = status(0, 0xFF, 1, b"0.9.0", b"o", b"-")
+        before_undefined = bytearray(before)
+        before_undefined[3] = voxorb_update.OTA_UNDEFINED
         before_with_aborted_slot = status(0, 4, 1, b"0.9.0", b"o", b"s")
         confirmed = status(1, 2, 2, b"1.0.0", b"n", b"o")
         rollback = status(0, 4, 2, b"0.9.0", b"o", b"n")
@@ -182,6 +184,7 @@ class VoxOrbUpdateTest(unittest.TestCase):
             args = [str(CLI), "upload", str(path), "--serial", "A123"]
             for name, initial, after, lose_ack, exit_code, message in (
                     ("confirmed", before, confirmed, False, 0, "Boot confirmed"),
+                    ("undefined", before_undefined, confirmed, False, 0, "Boot confirmed"),
                     ("aborted", before, rollback, False, 3, "rolled back"),
                     ("pending", before, pending_rollback, True, 3, "rolled back"),
                     ("stale", before_with_aborted_slot, rollback, True, 4, "could not be confirmed"),
@@ -212,6 +215,8 @@ class VoxOrbUpdateTest(unittest.TestCase):
                         self.assertEqual(voxorb_update.main(), exit_code)
                     self.assertIn("Recording can have gaps", output.getvalue())
                     self.assertIn(message, output.getvalue())
+                    self.assertEqual("Warning: the running firmware reports undefined OTA state" in output.getvalue(),
+                                     name == "undefined")
                     self.assertTrue(claimed)
                     self.assertEqual(set(claimed), {4})
                     self.assertEqual(initial_board.requests, [
