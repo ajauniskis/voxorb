@@ -23,6 +23,17 @@ if(NOT bsp_text MATCHES "bsp_display_touch_handle")
         "esp_lcd_touch_handle_t bsp_display_touch_handle(void)\n{\n    return tp;\n}\n\n${touch_anchor}"
         bsp_text "${bsp_text}")
 endif()
+# Expose the panel handle so settings can set the rotation-dependent gap. Anchored on the touch accessor above.
+if(NOT bsp_text MATCHES "bsp_display_panel_handle")
+    set(panel_anchor "esp_lcd_touch_handle_t bsp_display_touch_handle(void)")
+    string(FIND "${bsp_text}" "${panel_anchor}" panel_anchor_pos)
+    if(panel_anchor_pos LESS 0)
+        message(FATAL_ERROR "Unsupported Waveshare BSP panel accessor location")
+    endif()
+    string(REPLACE "${panel_anchor}"
+        "esp_lcd_panel_handle_t bsp_display_panel_handle(void)\n{\n    return panel_handle;\n}\n\n${panel_anchor}"
+        bsp_text "${bsp_text}")
+endif()
 if(NOT bsp_text STREQUAL bsp_original)
     file(WRITE "${bsp_source}" "${bsp_text}")
 endif()
