@@ -335,7 +335,7 @@ static void update_task(void *arg)
 
     for (;;) {
         unsigned current_epoch = usb_host_epoch();
-        if (!tud_mounted() || epoch != current_epoch ||
+        if (!usb_host_mounted() || epoch != current_epoch ||
             xTaskGetTickCount() - last_data >= pdMS_TO_TICKS(UPLOAD_TIMEOUT_MS)) {
             reset_upload(&upload);
             header_size = payload_size = 0;
@@ -343,7 +343,7 @@ static void update_task(void *arg)
             last_data = xTaskGetTickCount();
         }
 
-        if (!tud_mounted() || !tud_vendor_available()) {
+        if (!usb_host_mounted() || !tud_vendor_available()) {
             vTaskDelay(1);
             continue;
         }
@@ -366,7 +366,7 @@ static void update_task(void *arg)
             if (payload_size < request.size) {
                 continue;
             }
-            if (!tud_mounted() || epoch != usb_host_epoch()) {
+            if (!usb_host_mounted() || epoch != usb_host_epoch()) {
                 continue;
             }
             if (request.command == CMD_STATUS && request.size == 0) {

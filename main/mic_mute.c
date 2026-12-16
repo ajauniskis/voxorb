@@ -14,6 +14,7 @@
 #include "settings_store.h"
 #include "tusb.h"
 #include "uac_descriptors.h"
+#include "usb/usb_host.h"
 
 static const char *TAG = "voxorb_mute";
 
@@ -87,7 +88,7 @@ void mic_mute_set(bool muted)
 void mic_mute_toggle(void)
 {
     xSemaphoreTake(mute_lock, portMAX_DELAY);
-    if (tud_ready()) {
+    if (usb_host_ready()) {
         set_muted_locked(!audio_capture_is_muted(), true);
         atomic_store(&waiting_for_host, false);
         atomic_store(&boot_held, false);
@@ -124,7 +125,7 @@ void mic_mute_notify_host(void)
         .wIndex_entity_id = UAC2_ENTITY_MIC_FEATURE_TERMINAL,
     };
     xSemaphoreTake(mute_lock, portMAX_DELAY);
-    if (notification_pending && tud_ready() && tud_audio_int_write(&notification)) {
+    if (notification_pending && usb_host_ready() && tud_audio_int_write(&notification)) {
         notification_pending = false;
     }
     xSemaphoreGive(mute_lock);
