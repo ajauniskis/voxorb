@@ -75,6 +75,10 @@ static atomic_uint bus_epoch;
 static uint32_t boot_id;
 static TaskHandle_t boot_check_task;
 static uint8_t request_payload[MAX_CHUNK];
+#if CONFIG_VOXORB_USB_CDC_LOG
+enum { USB_IDLE, USB_UPDATING, USB_RESTARTING };
+static atomic_uint usb_operation;
+#endif
 
 void usb_update_bus_changed(void)
 {
@@ -87,7 +91,24 @@ static uint8_t ota_state(const esp_partition_t *partition)
     return esp_ota_get_state_partition(partition, &state) == ESP_OK ? (uint8_t)state : UINT8_MAX;
 }
 
-static void restart_after_usb_disconnect(void)
+#if CONFIG_VOXORB_USB_CDC_LOG
+uint32_t usb_update_boot_id(void)
+{
+    return boot_id;
+}
+
+bool usb_update_reserve_restart(void)
+{
+    if (ota_state(esp_ota_get_running_partition()) == ESP_OTA_IMG_PENDING_VERIFY) {
+        return false;
+    }
+    unsigned expected = USB_IDLE;
+    return atomic_compare_exchange_strong(&usb_operation, &expected, USB_RESTARTING);
+}
+#else
+static
+#endif
+void usb_restart_after_disconnect(void)
 {
     // ESP32-S3 software restart leaves USB-OTG active. Give the host time to see the detach.
     if (tud_inited()) {
@@ -108,7 +129,7 @@ static void check_pending_boot(void *arg)
     }
     // A restart makes the bootloader abandon a still-pending image, even if marking it invalid failed.
     ESP_LOGE(TAG, "OTA startup did not complete. Restarting to roll back.");
-    restart_after_usb_disconnect();
+    usb_restart_after_disconnect();
 }
 
 void usb_update_startup_complete(void)
@@ -163,11 +184,18 @@ static void reset_upload(upload_t *upload)
         esp_ota_abort(upload->handle);
     }
     *upload = (upload_t){0};
+#if CONFIG_VOXORB_USB_CDC_LOG
+    unsigned expected = USB_UPDATING;
+    atomic_compare_exchange_strong(&usb_operation, &expected, USB_IDLE);
+#endif
 }
 
 static uint8_t begin_upload(upload_t *upload, const uint8_t *payload, uint16_t size)
 {
-    reset_upload(upload);
+    if (upload->handle) {
+        esp_ota_abort(upload->handle);
+    }
+    *upload = (upload_t){0};
     if (size != sizeof(uint32_t)) {
         return RESULT_BAD_REQUEST;
     }
@@ -292,7 +320,7 @@ static uint8_t update_command(upload_t *upload, header_t request)
                 }
                 send_reply(CMD_ACTIVATE, RESULT_OK, NULL, 0);
                 vTaskDelay(pdMS_TO_TICKS(250));
-                restart_after_usb_disconnect();
+                usb_restart_after_disconnect();
             }
             return RESULT_BAD_REQUEST;
         default:
@@ -348,6 +376,15 @@ static void update_task(void *arg)
             if (request.command == CMD_STATUS && request.size == 0) {
                 send_status();
             } else {
+#if CONFIG_VOXORB_USB_CDC_LOG
+                unsigned expected = USB_IDLE;
+                if (!atomic_compare_exchange_strong(&usb_operation, &expected, USB_UPDATING) &&
+                    expected == USB_RESTARTING) {
+                    send_reply(request.command, RESULT_NOT_READY, NULL, 0);
+                    header_size = payload_size = 0;
+                    continue;
+                }
+#endif
                 uint8_t result = update_command(&upload, request);
                 if (result != RESULT_OK) {
                     reset_upload(&upload);
@@ -366,14 +403,14 @@ void usb_update_start(void)
     if (ota_state(esp_ota_get_running_partition()) == ESP_OTA_IMG_PENDING_VERIFY &&
         xTaskCreate(check_pending_boot, "ota_boot", 4096, NULL, 6, &boot_check_task) != pdPASS) {
         ESP_LOGE(TAG, "Cannot start OTA startup check");
-        restart_after_usb_disconnect();
+        usb_restart_after_disconnect();
     }
 
     // Flash work runs outside TinyUSB and ahead of the capture task. Audio serves silence on underrun.
     if (xTaskCreate(update_task, "usb_update", 8192, NULL, 6, NULL) != pdPASS) {
         ESP_LOGE(TAG, "Cannot start USB updater");
         if (boot_check_task) {
-            restart_after_usb_disconnect();
+            usb_restart_after_disconnect();
         }
     }
 }

@@ -15,7 +15,7 @@
 
 #if CONFIG_VOXORB_USB_CDC_LOG
 void usb_log_start(void);
-void usb_debug_start(void);
+void usb_debug_start(bool microphone_ready);
 #endif
 
 static const char *TAG = "voxorb";
@@ -169,7 +169,7 @@ void app_main(void)
     }
     ui_start();
 #if CONFIG_VOXORB_USB_CDC_LOG
-    usb_debug_start();
+    usb_debug_start(microphone_ready);
 #endif
 
     if (!microphone_ready) {

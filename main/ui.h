@@ -8,6 +8,21 @@ void ui_start(void);
 #if CONFIG_VOXORB_USB_CDC_LOG
 #include "lvgl.h"
 
+typedef struct {
+    const char *active_screen;
+    const char *mic_mode;
+    int meter_width;
+    bool waiting_for_host_mute;
+    char battery_label[4];
+    bool battery_absent;
+    bool battery_charging;
+    int boot_muted;
+    int rotation;
+    int saved_boot_muted;
+    int saved_rotation;
+} ui_debug_state_t;
+
+bool ui_debug_get_state(ui_debug_state_t *state);
 bool ui_debug_power_press(void);
 bool ui_debug_tap(int x, int y);
 

@@ -32,3 +32,6 @@ uint8_t settings_store_rotation(void);
 void settings_store_set_rotation(uint8_t quarter_turns);
 // Applies the saved rotation to the panel and touch. Call with the display started.
 void settings_store_apply_display(void);
+
+// Effective boot preferences in NVS (including defaults), or -1 on a read error.
+void settings_store_read_saved(int *boot_muted, int *rotation);
