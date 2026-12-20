@@ -125,7 +125,8 @@ int main(void)
 
     tud_suspend_cb(false);
     expect_calls("h");
-    assert(usb_host_epoch() == epoch);
+    assert(usb_host_epoch() == epoch + 1);
+    epoch = usb_host_epoch();
 
     tud_resume_cb();
     expect_calls("H");
