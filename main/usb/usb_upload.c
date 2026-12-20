@@ -1,23 +1,5 @@
 #include "usb_upload.h"
 
-void usb_upload_session_received(usb_upload_session_t *session, size_t bytes, uint32_t now_tick)
-{
-    if (bytes) {
-        session->last_data_tick = now_tick;
-    }
-}
-
-bool usb_upload_session_poll(usb_upload_session_t *session, bool mounted, uint32_t epoch,
-                             uint32_t now_tick, uint32_t timeout_ticks)
-{
-    if (!mounted || epoch != session->epoch || now_tick - session->last_data_tick >= timeout_ticks) {
-        session->epoch = epoch;
-        session->last_data_tick = now_tick;
-        return true;
-    }
-    return false;
-}
-
 void usb_upload_reset(usb_upload_t *upload, const usb_upload_flash_t *flash)
 {
     if (upload->handle) {
