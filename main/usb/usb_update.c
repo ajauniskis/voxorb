@@ -1,6 +1,7 @@
 #include "usb_update.h"
 
 #include "usb_host.h"
+#include "usb_update_receive.h"
 #include "usb_upload_esp.h"
 
 #include <assert.h>
@@ -16,7 +17,6 @@
 #include "freertos/task.h"
 #include "tusb.h"
 
-#define MAX_CHUNK 4096
 #define UPLOAD_TIMEOUT_MS 5000
 #define STARTUP_TIMEOUT_MS 15000
 
@@ -48,7 +48,7 @@ static const char *TAG = "usb_update";
 const char __attribute__((section(".rodata_custom_desc"))) voxorb_ota_compatibility[8] = "VOXOTA01";
 static uint32_t boot_id;
 static TaskHandle_t boot_check_task;
-static uint8_t request_payload[MAX_CHUNK];
+static uint8_t request_payload[USB_UPDATE_MAX_CHUNK];
 #if CONFIG_VOXORB_USB_CDC_LOG
 enum { USB_IDLE, USB_UPDATING, USB_RESTARTING };
 static atomic_uint usb_operation;
@@ -147,93 +147,74 @@ static void send_status(void)
     send_reply(USB_UPDATE_STATUS, USB_UPDATE_OK, &status, sizeof(status));
 }
 
-static void reset_upload(usb_upload_t *upload, const usb_upload_flash_t *flash)
+static void release_upload(void)
 {
-    usb_upload_reset(upload, flash);
 #if CONFIG_VOXORB_USB_CDC_LOG
     unsigned expected = USB_UPDATING;
     atomic_compare_exchange_strong(&usb_operation, &expected, USB_IDLE);
 #endif
 }
 
+static bool reserve_upload(void)
+{
+#if CONFIG_VOXORB_USB_CDC_LOG
+    unsigned expected = USB_IDLE;
+    return atomic_compare_exchange_strong(&usb_operation, &expected, USB_UPDATING) ||
+           expected == USB_UPDATING;
+#else
+    return true;
+#endif
+}
+
+static uint32_t receive_tick(void)
+{
+    return xTaskGetTickCount();
+}
+
+static size_t read_request(void *buffer, size_t size)
+{
+    return tud_vendor_available() ? tud_vendor_read(buffer, size) : 0;
+}
+
+static void flush_requests(void)
+{
+    tud_vendor_read_flush();
+}
+
+static void reply_to_command(uint8_t command, usb_update_result_t result)
+{
+    send_reply(command, result, NULL, 0);
+}
+
+static void restart_after_update(void)
+{
+    vTaskDelay(pdMS_TO_TICKS(250));
+    usb_restart_after_disconnect();
+}
+
 static void update_task(void *arg)
 {
     (void)arg;
-    usb_upload_t upload = {0};
+    usb_update_receive_t receive = {.last_data_tick = receive_tick()};
     const usb_upload_flash_t flash = usb_upload_esp_flash(request_payload);
-    header_t request;
-    size_t header_size = 0, payload_size = 0;
-    usb_upload_session_t session = {.last_data_tick = xTaskGetTickCount()};
+    const usb_update_io_t io = {
+        .ready = usb_host_ready,
+        .epoch = usb_host_epoch,
+        .tick = receive_tick,
+        .read = read_request,
+        .flush = flush_requests,
+        .reserve_upload = reserve_upload,
+        .release_upload = release_upload,
+        .status = send_status,
+        .reply = reply_to_command,
+        .restart = restart_after_update,
+    };
 
     for (;;) {
-        unsigned current_epoch = usb_host_epoch();
-        if (usb_upload_session_poll(&session, usb_host_ready(), current_epoch,
-                                    xTaskGetTickCount(), pdMS_TO_TICKS(UPLOAD_TIMEOUT_MS))) {
-            reset_upload(&upload, &flash);
-            header_size = payload_size = 0;
-        }
-
-        if (!usb_host_ready() || !tud_vendor_available()) {
+        if (!usb_update_receive_poll(&receive, &io, &flash, request_payload,
+                                     pdMS_TO_TICKS(UPLOAD_TIMEOUT_MS))) {
             vTaskDelay(1);
-            continue;
         }
-
-        size_t received = 0;
-        if (header_size < sizeof(request)) {
-            received = tud_vendor_read((uint8_t *)&request + header_size, sizeof(request) - header_size);
-            header_size += received;
-        }
-        usb_upload_session_received(&session, received, xTaskGetTickCount());
-        if (header_size < sizeof(request)) {
-            if (!received) {
-                vTaskDelay(1);
-            }
-            continue;
-        }
-        if (request.result || request.size > MAX_CHUNK) {
-            tud_vendor_read_flush();
-            reset_upload(&upload, &flash);
-            send_reply(request.command, USB_UPDATE_BAD_REQUEST, NULL, 0);
-        } else {
-            if (payload_size < request.size) {
-                received = tud_vendor_read(request_payload + payload_size, request.size - payload_size);
-                payload_size += received;
-                usb_upload_session_received(&session, received, xTaskGetTickCount());
-            }
-            if (payload_size < request.size) {
-                if (!received) {
-                    vTaskDelay(1);
-                }
-                continue;
-            }
-            if (!usb_host_ready() || session.epoch != usb_host_epoch()) {
-                continue;
-            }
-            if (request.command == USB_UPDATE_STATUS && request.size == 0) {
-                send_status();
-            } else {
-#if CONFIG_VOXORB_USB_CDC_LOG
-                unsigned expected = USB_IDLE;
-                if (!atomic_compare_exchange_strong(&usb_operation, &expected, USB_UPDATING) &&
-                    expected == USB_RESTARTING) {
-                    send_reply(request.command, USB_UPDATE_NOT_READY, NULL, 0);
-                    header_size = payload_size = 0;
-                    continue;
-                }
-#endif
-                usb_update_result_t result = usb_upload_execute(&upload, &flash, request.command,
-                                                                request_payload, request.size);
-                if (result != USB_UPDATE_OK) {
-                    reset_upload(&upload, &flash);
-                }
-                send_reply(request.command, result, NULL, 0);
-                if (request.command == USB_UPDATE_ACTIVATE && result == USB_UPDATE_OK) {
-                    vTaskDelay(pdMS_TO_TICKS(250));
-                    usb_restart_after_disconnect();
-                }
-            }
-        }
-        header_size = payload_size = 0;
     }
 }
 

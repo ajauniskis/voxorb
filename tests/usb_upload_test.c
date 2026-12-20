@@ -1,7 +1,8 @@
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
 
-#include "usb/usb_upload.h"
+#include "usb/usb_update_receive.h"
 
 static int slot;
 static char calls[64];
@@ -86,6 +87,9 @@ static const uint8_t data[10] = {0};
 
 static void expect_calls(const char *expected)
 {
+    if (strcmp(calls, expected) != 0) {
+        fprintf(stderr, "Expected calls %s, got %s\n", expected, calls);
+    }
     assert(strcmp(calls, expected) == 0);
     call_count = 0;
     calls[0] = '\0';
@@ -109,6 +113,188 @@ static void write_all(void)
 static void assert_empty(void)
 {
     assert(!upload.handle && !upload.target && !upload.validated && !upload.received && !upload.expected);
+}
+
+static usb_update_receive_t receive;
+static uint8_t payload[USB_UPDATE_MAX_CHUNK];
+static const uint8_t *input;
+static size_t input_size;
+static unsigned epoch;
+static uint32_t tick;
+static bool ready, suspend_on_read, restarting, reserved;
+static uint8_t reply_command;
+static usb_update_result_t reply_result;
+
+static size_t read_input(void *buffer, size_t size)
+{
+    assert(ready);
+    const size_t count = size < input_size ? size : input_size;
+    if (count) {
+        memcpy(buffer, input, count);
+        input += count;
+        input_size -= count;
+        if (suspend_on_read) {
+            // Complete a suspend/resume cycle inside the read.
+            ++epoch;
+        }
+    }
+    return count;
+}
+
+static void flush_input(void)
+{
+    record('C');
+    input_size = 0;
+}
+
+static bool reserve(void)
+{
+    if (restarting) {
+        return false;
+    }
+    reserved = true;
+    return true;
+}
+
+static void release(void)
+{
+    reserved = false;
+}
+
+static bool host_ready(void) { return ready; }
+static unsigned bus_epoch(void) { return epoch; }
+static uint32_t current_tick(void) { return tick; }
+static void status(void) { record('T'); }
+static void restart(void) { record('Z'); }
+
+static void reply(uint8_t command, usb_update_result_t result)
+{
+    record('R');
+    reply_command = command;
+    reply_result = result;
+}
+
+static const usb_update_io_t io = {
+    .ready = host_ready, .epoch = bus_epoch, .tick = current_tick,
+    .read = read_input, .flush = flush_input, .reserve_upload = reserve,
+    .release_upload = release, .status = status, .reply = reply, .restart = restart,
+};
+
+static bool poll(void)
+{
+    return usb_update_receive_poll(&receive, &io, &flash, payload, 10);
+}
+
+static bool feed(const uint8_t *bytes, size_t size)
+{
+    assert(!input_size);
+    input = bytes;
+    input_size = size;
+    const bool progress = poll();
+    assert(!input_size);
+    return progress;
+}
+
+#define FEED(...) feed((const uint8_t[]){__VA_ARGS__}, sizeof((const uint8_t[]){__VA_ARGS__}))
+
+static void init_receive(uint32_t now)
+{
+    assert(!input_size);
+    receive = (usb_update_receive_t){.last_data_tick = now};
+    epoch = 0;
+    tick = now;
+    ready = true;
+    suspend_on_read = restarting = reserved = false;
+}
+
+static void test_fragmented_upload(void)
+{
+    init_receive(1);
+    assert(FEED(USB_UPDATE_BEGIN, 0));
+    expect_calls("");
+    assert(FEED(4, 0, 10));
+    expect_calls("");
+    assert(FEED(0, 0, 0));
+    expect_calls("SBR");
+    assert(reply_command == USB_UPDATE_BEGIN && reply_result == USB_UPDATE_OK && reserved);
+    assert(FEED(USB_UPDATE_WRITE, 0, 10, 0, 1, 2, 3, 4, 5));
+    expect_calls("");
+    assert(FEED(6, 7, 8, 9, 10));
+    expect_calls("WR");
+    assert(memcmp(payload, (const uint8_t[]){1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 10) == 0);
+    assert(FEED(USB_UPDATE_FINISH, 0, 0, 0));
+    expect_calls("EFVR");
+    assert(FEED(USB_UPDATE_ACTIVATE, 0, 0, 0));
+    expect_calls("ARZ");
+    assert(reply_command == USB_UPDATE_ACTIVATE && reply_result == USB_UPDATE_OK);
+}
+
+static void test_session_changes(void)
+{
+    init_receive(1);
+    assert(FEED(USB_UPDATE_BEGIN, 0, 4, 0, 10, 0, 0, 0));
+    expect_calls("SBR");
+    assert(FEED(USB_UPDATE_WRITE, 0, 2, 0, 42));
+    suspend_on_read = true;
+    assert(FEED(43));
+    expect_calls("");
+    suspend_on_read = false;
+    assert(!poll());
+    expect_calls("X");
+    assert(!reserved);
+    assert(FEED(USB_UPDATE_STATUS, 0, 0, 0));
+    expect_calls("T");
+
+    assert(FEED(USB_UPDATE_BEGIN, 0, 4, 0, 10, 0, 0, 0));
+    expect_calls("SBR");
+    assert(FEED(USB_UPDATE_WRITE, 0));
+    ready = false;
+    assert(!poll());
+    expect_calls("X");
+    assert(!reserved);
+    ready = true;
+    assert(FEED(USB_UPDATE_STATUS, 0, 0, 0));
+    expect_calls("T");
+}
+
+static void test_timeout(void)
+{
+    init_receive(UINT32_MAX - 8);
+    assert(FEED(USB_UPDATE_BEGIN, 0, 4, 0, 10, 0, 0, 0));
+    expect_calls("SBR");
+    tick = UINT32_MAX - 4;
+    assert(FEED(USB_UPDATE_WRITE, 0, 2, 0, 42));
+    expect_calls("");
+    tick = 4;
+    assert(!poll());
+    expect_calls("");
+    assert(reserved);
+    tick = 5;
+    assert(!poll());
+    expect_calls("X");
+    assert(!reserved);
+    assert(FEED(USB_UPDATE_STATUS, 0, 0, 0));
+    expect_calls("T");
+}
+
+static void test_dispatch_errors(void)
+{
+    init_receive(1);
+    restarting = true;
+    assert(FEED(USB_UPDATE_BEGIN, 0, 4, 0, 10, 0, 0, 0));
+    expect_calls("R");
+    assert(reply_result == USB_UPDATE_NOT_READY && !reserved);
+    restarting = false;
+    assert(FEED(USB_UPDATE_BEGIN, 0, 4, 0, 10, 0, 0, 0));
+    expect_calls("SBR");
+    assert(FEED(USB_UPDATE_WRITE, 0, 1, 16, 99));
+    expect_calls("CXR");
+    assert(reply_result == USB_UPDATE_BAD_REQUEST && !reserved);
+    assert(FEED(USB_UPDATE_WRITE, 0, 1, 0, 99));
+    expect_calls("R");
+    assert(reply_result == USB_UPDATE_BAD_SIZE && !reserved);
+    assert(FEED(USB_UPDATE_STATUS, 0, 0, 0));
+    expect_calls("T");
 }
 
 int main(void)
@@ -190,6 +376,7 @@ int main(void)
     assert(command(USB_UPDATE_FINISH, NULL, 0) == USB_UPDATE_OK);
     activate_result = USB_UPDATE_FLASH_ERROR;
     assert(command(USB_UPDATE_ACTIVATE, NULL, 0) == USB_UPDATE_FLASH_ERROR);
+    activate_result = USB_UPDATE_OK;
     assert_empty();
     expect_calls("SBWEFVA");
 
@@ -198,29 +385,10 @@ int main(void)
     usb_upload_reset(&upload, &flash);
     expect_calls("SBXSBX");
 
-    usb_upload_session_t session = {.epoch = 3, .last_data_tick = 100};
-    start();
-    assert(!usb_upload_session_poll(&session, true, 3, 109, 10));
-    if (usb_upload_session_poll(&session, true, 4, 109, 10)) {
-        usb_upload_reset(&upload, &flash);
-    }
-    assert_empty();
-    assert(session.epoch == 4 && session.last_data_tick == 109);
-    start();
-    assert(!usb_upload_session_poll(&session, true, 4, 118, 10));
-    assert(usb_upload_session_poll(&session, true, 4, 119, 10));
-    usb_upload_reset(&upload, &flash);
-    assert_empty();
-    assert(usb_upload_session_poll(&session, false, 4, 120, 10));
-    // Repeated empty reads must not extend an abandoned upload's deadline.
-    usb_upload_session_received(&session, 0, 125);
-    usb_upload_session_received(&session, 3, 126);
-    usb_upload_session_received(&session, 0, 135);
-    assert(!usb_upload_session_poll(&session, true, 4, 135, 10));
-    assert(usb_upload_session_poll(&session, true, 4, 136, 10));
-    session.last_data_tick = UINT32_MAX - 4;
-    assert(!usb_upload_session_poll(&session, true, 4, 4, 10));
-    assert(usb_upload_session_poll(&session, true, 4, 5, 10));
-    expect_calls("SBXSBX");
+    test_fragmented_upload();
+    test_session_changes();
+    test_timeout();
+    test_dispatch_errors();
+    puts("USB update receive scenarios passed");
     return 0;
 }
