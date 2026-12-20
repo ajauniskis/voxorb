@@ -130,6 +130,30 @@ static void test_mono_partial_underrun(void)
     assert(audio_capture_stats().underrun_frames == underruns + 2);
 }
 
+static void test_new_stream_discards_old_audio(void)
+{
+    const audio_capture_frame_t old = {{1000, 1000}};
+    const audio_capture_frame_t fresh = {{50, 50}};
+    int16_t mono[2];
+
+    audio_capture_set_usb_host_active(true, 4000000);
+    audio_capture_set_usb_interface_active(false, 4000001);
+    // Capture continues while the host has no active microphone interface.
+    audio_capture_submit(&old, 1);
+    audio_capture_set_usb_interface_active(true, 4000002);
+    audio_capture_submit(&fresh, 1);
+    assert(audio_capture_read_mono(mono, 2, 4000003) == 1);
+    assert(mono[0] == 200 && mono[1] == 0);
+
+    audio_capture_set_usb_host_active(false, 4000004);
+    audio_capture_submit(&old, 1);
+    // Resume can retain the active interface alternate setting.
+    audio_capture_set_usb_host_active(true, 4000005);
+    audio_capture_submit(&fresh, 1);
+    assert(audio_capture_read_mono(mono, 2, 4000006) == 1);
+    assert(mono[0] == 200 && mono[1] == 0);
+}
+
 int main(void)
 {
     const audio_capture_frame_t input[] = {
@@ -188,4 +212,5 @@ int main(void)
     test_usb_lifecycle();
     test_ring_wraparound();
     test_mono_partial_underrun();
+    test_new_stream_discards_old_audio();
 }

@@ -77,12 +77,24 @@ static bool is_streaming(int64_t now_us)
     return last_pull_us && now_us - last_pull_us < STREAM_TIMEOUT_US;
 }
 
+// Called with the capture lock held. A new USB stream must never send queued
+// microphone samples from before the host started or resumed it.
+static void discard_queued_audio(void)
+{
+    atomic_store_explicit(&read_position,
+                          atomic_load_explicit(&write_position, memory_order_acquire),
+                          memory_order_release);
+}
+
 void audio_capture_set_usb_host_active(bool active, int64_t now_us)
 {
     capture_lock_acquire();
     usb_host_active = active;
     usb_state_changed_us = now_us;
     last_pull_us = 0;
+    if (active) {
+        discard_queued_audio();
+    }
     reset_meter();
     capture_lock_release();
 }
@@ -93,6 +105,7 @@ void audio_capture_set_usb_interface_active(bool active, int64_t now_us)
     usb_interface_active = active;
     usb_state_changed_us = now_us;
     if (active) {
+        discard_queued_audio();
         last_pull_us = 0;
         reset_meter();
     }
@@ -121,9 +134,7 @@ static bool set_muted(bool value, bool discard_pending)
     if (changed || discard_pending) {
         reset_meter();
         atomic_store_explicit(&muted, value, memory_order_release);
-        atomic_store_explicit(&read_position,
-                              atomic_load_explicit(&write_position, memory_order_acquire),
-                              memory_order_release);
+        discard_queued_audio();
     }
     capture_lock_release();
     return changed;
