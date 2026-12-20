@@ -124,7 +124,7 @@ static void test_mono_partial_underrun(void)
     const unsigned underruns = audio_capture_stats().underrun_frames;
 
     audio_capture_submit(input, 2);
-    assert(audio_capture_read_mono(mono, 4, 1) == 2);
+    assert(audio_capture_read_mono(mono, 4, 3500000) == 2);
     assert(mono[0] == -28 && mono[1] == 48);
     assert(mono[2] == 0 && mono[3] == 0);
     assert(audio_capture_stats().underrun_frames == underruns + 2);
@@ -152,6 +152,19 @@ static void test_new_stream_discards_old_audio(void)
     audio_capture_submit(&fresh, 1);
     assert(audio_capture_read_mono(mono, 2, 4000006) == 1);
     assert(mono[0] == 200 && mono[1] == 0);
+}
+
+static void test_late_callback_preserves_new_stream(void)
+{
+    const audio_capture_frame_t fresh = {{50, 50}};
+    int16_t mono[1] = {99};
+    audio_capture_set_usb_host_active(true, 5000000);
+    audio_capture_set_usb_interface_active(true, 5000001);
+    audio_capture_submit(&fresh, 1);
+    assert(audio_capture_read_mono(mono, 1, 5000000) == 0);
+    assert(mono[0] == 0);
+    assert(audio_capture_read_mono(mono, 1, 5000002) == 1);
+    assert(mono[0] == 200);
 }
 
 int main(void)
@@ -213,4 +226,5 @@ int main(void)
     test_ring_wraparound();
     test_mono_partial_underrun();
     test_new_stream_discards_old_audio();
+    test_late_callback_preserves_new_stream();
 }

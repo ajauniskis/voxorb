@@ -202,6 +202,12 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
 {
     capture_lock_acquire();
     // Polls that straddle a lifecycle change belong to the previous USB state.
+    // They must not consume samples queued for the new stream either.
+    if (usb_state_changed_us && pull_us <= usb_state_changed_us) {
+        memset(samples, 0, count * sizeof(*samples));
+        capture_lock_release();
+        return 0;
+    }
     const bool current_pull = usb_host_active && usb_interface_active &&
                               pull_us > usb_state_changed_us && count;
     if (current_pull) {
