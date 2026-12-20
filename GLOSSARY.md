@@ -16,7 +16,7 @@ _Avoid_: “Host active” as a synonym for host readiness or microphone streami
 The USB host is mounted and the connection is not suspended. A ready host may leave the microphone idle.
 
 **Bus epoch**:
-A count of USB mount and unmount changes used to distinguish activity belonging to different connections.
+A count of USB mount, unmount, and suspend events used to distinguish activity across USB host session changes.
 
 **Microphone stream**:
 The delivery of microphone audio to the USB host. A host connection alone does not mean a stream is running.

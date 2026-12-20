@@ -23,8 +23,8 @@ static atomic_uint underrun_frames;
 static atomic_uint overrun_frames;
 static atomic_uint read_failures;
 static atomic_bool muted;
-static bool usb_host_active;
-static bool usb_interface_active;
+static bool usb_host_awake;
+static bool usb_interface_selected;
 static int64_t usb_state_changed_us;
 static int64_t last_pull_us;
 static unsigned peak_window_frames;
@@ -86,29 +86,36 @@ static void discard_queued_audio(void)
                           memory_order_release);
 }
 
-void audio_capture_set_usb_host_active(bool active, int64_t now_us)
+void audio_capture_usb_transition(microphone_stream_event_t event, int64_t now_us)
 {
     capture_lock_acquire();
-    usb_host_active = active;
     usb_state_changed_us = now_us;
+    switch (event) {
+        case MICROPHONE_STREAM_MOUNTED:
+            usb_interface_selected = false;
+            // fall through
+        case MICROPHONE_STREAM_RESUMED:
+            usb_host_awake = true;
+            discard_queued_audio();
+            break;
+        case MICROPHONE_STREAM_UNMOUNTED:
+            usb_interface_selected = false;
+            // fall through
+        case MICROPHONE_STREAM_SUSPENDED:
+            usb_host_awake = false;
+            break;
+        case MICROPHONE_STREAM_INTERFACE_SELECTED:
+            usb_interface_selected = true;
+            discard_queued_audio();
+            break;
+        case MICROPHONE_STREAM_INTERFACE_DESELECTED:
+            usb_interface_selected = false;
+            // Let the meter's existing activity timeout handle a stopped pull.
+            capture_lock_release();
+            return;
+    }
     last_pull_us = 0;
-    if (active) {
-        discard_queued_audio();
-    }
     reset_meter();
-    capture_lock_release();
-}
-
-void audio_capture_set_usb_interface_active(bool active, int64_t now_us)
-{
-    capture_lock_acquire();
-    usb_interface_active = active;
-    usb_state_changed_us = now_us;
-    if (active) {
-        discard_queued_audio();
-        last_pull_us = 0;
-        reset_meter();
-    }
     capture_lock_release();
 }
 
@@ -208,7 +215,7 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
         capture_lock_release();
         return 0;
     }
-    const bool current_pull = usb_host_active && usb_interface_active &&
+    const bool current_pull = usb_host_awake && usb_interface_selected &&
                               pull_us > usb_state_changed_us && count;
     if (current_pull) {
         if (!is_streaming(pull_us)) {

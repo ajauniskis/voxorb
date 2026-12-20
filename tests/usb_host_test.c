@@ -1,41 +1,25 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
+#include "audio_capture_input.h"
 #include "freertos/task.h"
+#include "mic_mute.h"
 #include "usb_host.h"
 
-// Each stub appends one letter, so the test checks the exact order usb_host drives the modules.
-// I/i: microphone interface on/off. H/h: host active on/off. W: wait for host mute.
-static char calls[16];
-static unsigned call_count;
 static bool ready_answer = true;
 static bool mounted_answer = true;
 static bool connected_answer = true;
-static bool suspended_answer = false;
-
-static void record(char c)
-{
-    calls[call_count++] = c;
-    calls[call_count] = '\0';
-}
-
-void audio_capture_set_usb_host_active(bool active, int64_t now_us)
-{
-    (void)now_us;
-    record(active ? 'H' : 'h');
-}
-
-void audio_capture_set_usb_interface_active(bool active, int64_t now_us)
-{
-    (void)now_us;
-    record(active ? 'I' : 'i');
-}
+static bool suspended_answer;
+static int64_t now_us;
+static unsigned mute_resets;
 
 void mic_mute_wait_for_host(void)
 {
-    record('W');
+    ++mute_resets;
+    audio_capture_reset_muted();
 }
 
 void mic_mute_notify_host(void)
@@ -68,7 +52,7 @@ void vTaskDelay(uint32_t ticks)
 
 int64_t esp_timer_get_time(void)
 {
-    return 0;
+    return now_us;
 }
 
 bool tud_ready(void)
@@ -97,16 +81,77 @@ void tud_suspend_cb(bool remote_wakeup_en);
 void tud_resume_cb(void);
 void voxorb_usb_mic_interface_changed(bool active);
 
-static void reset(void)
+static void test_microphone_stream_transitions(void)
 {
-    call_count = 0;
-    calls[0] = '\0';
-}
+    const audio_capture_frame_t old = {{1000, 1000}};
+    const audio_capture_frame_t fresh = {{50, 50}};
+    int16_t mono[AUDIO_CAPTURE_SAMPLE_RATE / 10];
+    unsigned epoch = usb_host_epoch();
 
-static void expect_calls(const char *expected)
-{
-    assert(strcmp(calls, expected) == 0);
-    reset();
+    now_us = 1000;
+    tud_mount_cb();
+    assert(usb_host_epoch() == ++epoch);
+    assert(mute_resets == 1 && audio_capture_is_muted());
+    assert(audio_capture_read_mono(mono, 1, 1001) == 0 && mono[0] == 0);
+    assert(!audio_capture_meter(1001).streaming);
+    assert(audio_capture_set_muted(false));
+
+    audio_capture_submit(&old, 1);
+    now_us = 2000;
+    voxorb_usb_mic_interface_changed(true);
+    audio_capture_submit(&fresh, 1);
+    assert(audio_capture_read_mono(mono, 0, 2001) == 0);
+    assert(!audio_capture_meter(2001).streaming);
+    assert(audio_capture_read_mono(mono, 1, 2000) == 0 && mono[0] == 0);
+    assert(!audio_capture_meter(2001).streaming);
+    assert(audio_capture_read_mono(mono, 2, 2001) == 1);
+    assert(mono[0] == 200 && mono[1] == 0);
+    assert(audio_capture_meter(2001).streaming);
+
+    now_us = 3000;
+    tud_suspend_cb(false);
+    assert(usb_host_epoch() == ++epoch);
+    assert(!audio_capture_meter(3000).streaming);
+    audio_capture_submit(&old, 1);
+    now_us = 4000;
+    tud_resume_cb();
+    assert(usb_host_epoch() == epoch);
+    audio_capture_submit(&fresh, 1);
+
+    // A delayed pull from before resume must leave the fresh frame for the live stream.
+    assert(audio_capture_read_mono(mono, 1, 3999) == 0 && mono[0] == 0);
+    assert(!audio_capture_meter(4000).streaming);
+    assert(audio_capture_read_mono(mono, sizeof(mono) / sizeof(mono[0]), 4001) == 1);
+    assert(mono[0] == 200 && mono[1] == 0);
+    const audio_capture_meter_t meter = audio_capture_meter(4001);
+    assert(meter.streaming && meter.completed_windows == 1 && meter.peak == 200);
+
+    now_us = 5000;
+    voxorb_usb_mic_interface_changed(false);
+    audio_capture_read_mono(mono, 1, 300000);
+    assert(!audio_capture_meter(504001).streaming);
+
+    now_us = 600000;
+    voxorb_usb_mic_interface_changed(true);
+    audio_capture_read_mono(mono, 1, 600001);
+    assert(audio_capture_meter(600001).streaming);
+    now_us = 700000;
+    // TinyUSB can mount again after a silent bus reset with no unmount callback.
+    tud_mount_cb();
+    assert(usb_host_epoch() == ++epoch);
+    assert(mute_resets == 2 && audio_capture_is_muted());
+    audio_capture_read_mono(mono, 1, 700001);
+    assert(!audio_capture_meter(700001).streaming);
+    assert(audio_capture_set_muted(false));
+
+    now_us = 800000;
+    voxorb_usb_mic_interface_changed(true);
+    audio_capture_read_mono(mono, 1, 800001);
+    assert(audio_capture_meter(800001).streaming);
+    now_us = 900000;
+    tud_umount_cb();
+    assert(usb_host_epoch() == ++epoch);
+    assert(!audio_capture_meter(900000).streaming);
 }
 
 int main(void)
@@ -116,27 +161,7 @@ int main(void)
     assert(strcmp(task_name, "usb_host") == 0);
     assert(task_stack == 3072 && task_priority == 3);
 
-    unsigned epoch = usb_host_epoch();
-
-    tud_mount_cb();
-    expect_calls("iWH");
-    assert(usb_host_epoch() == epoch + 1);
-    epoch = usb_host_epoch();
-
-    tud_suspend_cb(false);
-    expect_calls("h");
-    assert(usb_host_epoch() == epoch + 1);
-    epoch = usb_host_epoch();
-
-    tud_resume_cb();
-    expect_calls("H");
-
-    tud_umount_cb();
-    expect_calls("hi");
-    assert(usb_host_epoch() == epoch + 1);
-
-    voxorb_usb_mic_interface_changed(true);
-    expect_calls("I");
+    test_microphone_stream_transitions();
 
     // A silent bus reset: still mounted to OTA, but not ready for the UI or mute.
     ready_answer = false;
@@ -151,5 +176,6 @@ int main(void)
     assert(state.connected && state.mounted && state.suspended && state.ready);
     suspended_answer = false;
 
+    puts("USB host microphone stream transitions passed");
     return 0;
 }
