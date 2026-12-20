@@ -30,7 +30,7 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -I main main/usb/usb_upload.c main/usb/usb_update_receive.c \
             tests/usb_upload_test.c -o /tmp/voxorb-usb-upload-test
           /tmp/voxorb-usb-upload-test
-          cc -std=c11 -Wall -Wextra -Werror -I tests/host -I main -I main/usb main/usb/usb_host.c \
+          cc -std=c11 -Wall -Wextra -Werror -I tests/host -I main -I main/usb main/usb/usb_host.c main/audio_capture.c \
             tests/usb_host_test.c -o /tmp/voxorb-usb-host-test
           /tmp/voxorb-usb-host-test
       - name: Python unit tests

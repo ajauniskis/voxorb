@@ -47,29 +47,27 @@ static void bus_changed(void)
 
 void tud_mount_cb(void)
 {
-    audio_capture_set_usb_interface_active(false, esp_timer_get_time());
     mic_mute_wait_for_host();
-    audio_capture_set_usb_host_active(true, esp_timer_get_time());
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, esp_timer_get_time());
     bus_changed();
 }
 
 void tud_umount_cb(void)
 {
-    audio_capture_set_usb_host_active(false, esp_timer_get_time());
-    audio_capture_set_usb_interface_active(false, esp_timer_get_time());
+    audio_capture_usb_transition(MICROPHONE_STREAM_UNMOUNTED, esp_timer_get_time());
     bus_changed();
 }
 
 void tud_suspend_cb(bool remote_wakeup_en)
 {
     (void)remote_wakeup_en;
-    audio_capture_set_usb_host_active(false, esp_timer_get_time());
+    audio_capture_usb_transition(MICROPHONE_STREAM_SUSPENDED, esp_timer_get_time());
     bus_changed();
 }
 
 void tud_resume_cb(void)
 {
-    audio_capture_set_usb_host_active(true, esp_timer_get_time());
+    audio_capture_usb_transition(MICROPHONE_STREAM_RESUMED, esp_timer_get_time());
 }
 
 // Mute cues reach the host from here, not the UI timer, so a busy screen can't delay them.
@@ -92,5 +90,7 @@ void usb_host_start(void)
 // Called by the UAC component when the microphone alternate setting changes.
 void voxorb_usb_mic_interface_changed(bool active)
 {
-    audio_capture_set_usb_interface_active(active, esp_timer_get_time());
+    const microphone_stream_event_t event = active ? MICROPHONE_STREAM_INTERFACE_SELECTED
+                                                   : MICROPHONE_STREAM_INTERFACE_DESELECTED;
+    audio_capture_usb_transition(event, esp_timer_get_time());
 }
