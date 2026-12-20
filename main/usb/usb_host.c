@@ -64,6 +64,7 @@ void tud_suspend_cb(bool remote_wakeup_en)
 {
     (void)remote_wakeup_en;
     audio_capture_set_usb_host_active(false, esp_timer_get_time());
+    bus_changed();
 }
 
 void tud_resume_cb(void)
