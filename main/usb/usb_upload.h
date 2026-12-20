@@ -53,6 +53,9 @@ typedef struct {
 bool usb_upload_session_poll(usb_upload_session_t *session, bool mounted, uint32_t epoch,
                              uint32_t now_tick, uint32_t timeout_ticks);
 
+// Only received bytes keep an upload alive.
+void usb_upload_session_received(usb_upload_session_t *session, size_t bytes, uint32_t now_tick);
+
 // Zero-initialize before use. Errors and session loss discard the current upload.
 void usb_upload_reset(usb_upload_t *upload, const usb_upload_flash_t *flash);
 usb_update_result_t usb_upload_execute(usb_upload_t *upload, const usb_upload_flash_t *flash,

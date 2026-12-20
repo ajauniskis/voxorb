@@ -178,11 +178,16 @@ static void update_task(void *arg)
             continue;
         }
 
+        size_t received = 0;
         if (header_size < sizeof(request)) {
-            header_size += tud_vendor_read((uint8_t *)&request + header_size, sizeof(request) - header_size);
+            received = tud_vendor_read((uint8_t *)&request + header_size, sizeof(request) - header_size);
+            header_size += received;
         }
-        session.last_data_tick = xTaskGetTickCount();
+        usb_upload_session_received(&session, received, xTaskGetTickCount());
         if (header_size < sizeof(request)) {
+            if (!received) {
+                vTaskDelay(1);
+            }
             continue;
         }
         if (request.result || request.size > MAX_CHUNK) {
@@ -191,9 +196,14 @@ static void update_task(void *arg)
             send_reply(request.command, USB_UPDATE_BAD_REQUEST, NULL, 0);
         } else {
             if (payload_size < request.size) {
-                payload_size += tud_vendor_read(request_payload + payload_size, request.size - payload_size);
+                received = tud_vendor_read(request_payload + payload_size, request.size - payload_size);
+                payload_size += received;
+                usb_upload_session_received(&session, received, xTaskGetTickCount());
             }
             if (payload_size < request.size) {
+                if (!received) {
+                    vTaskDelay(1);
+                }
                 continue;
             }
             if (!usb_host_mounted() || session.epoch != usb_host_epoch()) {
@@ -224,7 +234,6 @@ static void update_task(void *arg)
             }
         }
         header_size = payload_size = 0;
-        session.last_data_tick = xTaskGetTickCount();
     }
 }
 
