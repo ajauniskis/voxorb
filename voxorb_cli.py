@@ -18,6 +18,9 @@ COMMANDS = {
     "restart": "Restart the device and confirm the new boot",
     "screen": "Capture a screen or send a tap, power, or battery command",
     "capture": "Measure microphone capture against a baseline",
+    "stream": "Check microphone stream start, stop, and reopen on a dev board",
+    "test": "Run the native C and Python host tests",
+    "qemu": "Build and smoke-test firmware startup in QEMU",
     "update": "List USB updaters or upload an app image",
     "build": "Build development or release firmware, or package a signed release",
 }
@@ -71,6 +74,13 @@ exec "$@"
 """
 
 
+def run_idf(command):
+    with tempfile.TemporaryDirectory(prefix="voxorb-uv-") as cache:
+        env = os.environ.copy()
+        env.setdefault("UV_CACHE_DIR", cache)
+        return subprocess.call(["bash", "-c", IDF_SHELL, "voxorb-idf", *command], cwd=ROOT, env=env)
+
+
 def build(args):
     parser = argparse.ArgumentParser(prog="voxorb build", description=COMMANDS["build"])
     commands = parser.add_subparsers(dest="target", required=True)
@@ -87,14 +97,23 @@ def build(args):
         command = ["idf.py", "build"]
     else:
         command = ["python", "tools/package_release.py", options.version, str(Path(options.signing_key).resolve())]
-    with tempfile.TemporaryDirectory(prefix="voxorb-uv-") as cache:
-        env = os.environ.copy()
-        env.setdefault("UV_CACHE_DIR", cache)
-        result = subprocess.call(["bash", "-c", IDF_SHELL, "voxorb-build", *command], cwd=ROOT, env=env)
-        if result == 0 and options.target != "package":
-            directory = "build-dev" if options.target == "dev" else "build"
-            check_build_config(ROOT / directory / "config/sdkconfig.json", options.target)
+    result = run_idf(command)
+    if result == 0 and options.target != "package":
+        directory = "build-dev" if options.target == "dev" else "build"
+        check_build_config(ROOT / directory / "config/sdkconfig.json", options.target)
+    return result
+
+
+def qemu(args):
+    parser = argparse.ArgumentParser(prog="voxorb qemu", description=COMMANDS["qemu"])
+    parser.add_argument("--release-image", type=Path, help="Smoke-test an already packaged merged BOOT image")
+    options = parser.parse_args(args)
+    if options.release_image:
+        return run_idf(["python", "tools/voxorb_qemu.py", str(options.release_image.resolve())])
+    result = build(["dev"])
+    if result:
         return result
+    return run_idf(["python", "tools/voxorb_qemu.py"])
 
 
 def main(argv=None):
@@ -119,6 +138,11 @@ def main(argv=None):
             return 0
         if command == "build":
             return build(rest)
+        if command == "qemu":
+            return qemu(rest)
+        if command == "test":
+            argparse.ArgumentParser(prog="voxorb test", description=COMMANDS[command]).parse_args(rest)
+            return run_tool(command, [])
         if command == "update":
             if rest in (["--help"], ["-h"]):
                 return tool_help(command)

@@ -21,6 +21,8 @@ description: Collect and publish proof when opening or updating any VoxOrb pull 
 
 Consult the issue’s acceptance criteria and the [hardware baseline](../../../docs/hardware-baseline.md#microphone-channel-mapping) before asking for a physical test. Carry forward applicable measurements and their status. Repeat a test when the current change or acceptance criteria require fresh evidence.
 
+For stream lifecycle changes, install the tested dev build using [flash and recovery](../flash-recovery/SKILL.md). Close other audio captures and CDC monitors, then run `uv run --locked voxorb stream` with a single connected VoxOrb. It opens two five-second ALSA captures, discards their PCM, and checks for a stop, a new meter generation on reopen, and a stable USB address and boot ID. Record the command output under `## Evidence`. Record physical suspend and audio quality separately when the change or acceptance criteria require either check.
+
 For a timed ALSA comparison, use one dev board and close other audio captures and serial monitors. Check CDC access with `uv run --locked voxorb ports` after each flash. Keep the same board position, PipeWire output, and volume. Start each run unmuted and confirm the test tone is audible at the board.
 
 ```bash
