@@ -16,22 +16,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: C capture test
+      - name: Host tests
         run: |
-          cc -std=c11 -Wall -Wextra -Werror -I main main/audio_capture.c \
-            tests/audio_capture_test.c -o /tmp/voxorb-capture-test
-          /tmp/voxorb-capture-test
-          cc -std=c11 -Wall -Wextra -Werror -I main -I tests/host main/settings.c \
-            tests/settings_test.c -o /tmp/voxorb-settings-test
-          /tmp/voxorb-settings-test
-          cc -std=c11 -Wall -Wextra -Werror -I main main/screen_policy.c \
-            tests/screen_policy_test.c -o /tmp/voxorb-screen-policy-test
-          /tmp/voxorb-screen-policy-test
-          cc -std=c11 -Wall -Wextra -Werror -I main main/usb/usb_upload.c main/usb/usb_update_receive.c \
-            tests/usb_upload_test.c -o /tmp/voxorb-usb-upload-test
-          /tmp/voxorb-usb-upload-test
-          cc -std=c11 -Wall -Wextra -Werror -I tests/host -I main -I main/usb main/usb/usb_host.c main/audio_capture.c \
-            tests/usb_host_test.c -o /tmp/voxorb-usb-host-test
-          /tmp/voxorb-usb-host-test
-      - name: Python unit tests
-        run: python -B -m unittest discover -s tests -p '*_test.py'
+          python -m venv "$RUNNER_TEMP/voxorb-ci"
+          "$RUNNER_TEMP/voxorb-ci/bin/pip" install uv==0.13.12
+          "$RUNNER_TEMP/voxorb-ci/bin/uv" run --locked voxorb test
