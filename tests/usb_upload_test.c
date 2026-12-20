@@ -212,6 +212,12 @@ int main(void)
     usb_upload_reset(&upload, &flash);
     assert_empty();
     assert(usb_upload_session_poll(&session, false, 4, 120, 10));
+    // Repeated empty reads must not extend an abandoned upload's deadline.
+    usb_upload_session_received(&session, 0, 125);
+    usb_upload_session_received(&session, 3, 126);
+    usb_upload_session_received(&session, 0, 135);
+    assert(!usb_upload_session_poll(&session, true, 4, 135, 10));
+    assert(usb_upload_session_poll(&session, true, 4, 136, 10));
     session.last_data_tick = UINT32_MAX - 4;
     assert(!usb_upload_session_poll(&session, true, 4, 4, 10));
     assert(usb_upload_session_poll(&session, true, 4, 5, 10));
