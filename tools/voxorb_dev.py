@@ -9,10 +9,11 @@ class DeviceError(ValueError):
     """The device rejected the command."""
 
 
-def reply_header(port, command):
+def reply_header(port, command, argument=None):
     # A previous CDC session can leave queued responses on the board.
     token = secrets.token_hex(4).encode("ascii")
-    port.write(b"\0" + command + b" " + token + b"\n")
+    suffix = b"" if argument is None else b" " + argument
+    port.write(b"\0" + command + b" " + token + suffix + b"\n")
     marker = FRAME_START + token + b" "
     if not port.read_until(marker, 16384).endswith(marker):
         raise ValueError("No reply from VoxOrb dev firmware")

@@ -7,6 +7,11 @@ import re
 import struct
 import zlib
 
+if __package__:
+    from .voxorb_dev import reply_header
+else:
+    from voxorb_dev import reply_header
+
 WIDTH = HEIGHT = 466
 FRAME_START = b"\0VOXORB1 "
 SCREEN_END = FRAME_START + b"END\n"
@@ -15,13 +20,7 @@ SCREEN_HEADER = f"SCREEN {WIDTH} {HEIGHT} {SCREEN_BYTES}\n".encode("ascii")
 
 
 def exchange(port, command):
-    port.write(b"\0" + command + b"\n")
-    if not port.read_until(FRAME_START, 16384).endswith(FRAME_START):
-        raise ValueError("No reply from VoxOrb dev firmware")
-
-    header = port.read_until(size=64)
-    if header.startswith(b"ERROR ") and header.endswith(b"\n"):
-        raise ValueError(header[6:-1].decode("ascii", errors="replace"))
+    header = reply_header(port, b"ui", command)
     if command == b"battery":
         match = re.fullmatch(rb"BATTERY (absent|unavailable|(?:100|[1-9]?[0-9]) (?:charging|idle))\n", header)
         if not match:

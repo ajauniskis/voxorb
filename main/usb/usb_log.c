@@ -69,21 +69,21 @@ static bool send_bytes(const void *data, size_t length)
     return length == 0;
 }
 
-static bool send_screen(void)
+static bool send_dev_header(const char *token, const char *response);
+
+static bool send_screen(const char *token)
 {
     lv_draw_buf_t image;
     if (!ui_debug_snapshot(&image)) {
-        static const char error[] = FRAME_START "ERROR display unavailable\n";
-        return send_bytes(error, sizeof(error) - 1);
+        return send_dev_header(token, "ERROR display unavailable");
     }
 
-    char header[64] = FRAME_START;
-    const size_t prefix = sizeof(FRAME_START) - 1;
+    char header[64];
     const size_t row_bytes = image.header.w * 2;
-    const int n = snprintf(header + prefix, sizeof(header) - prefix, "SCREEN %u %u %u\n",
+    const int n = snprintf(header, sizeof(header), "SCREEN %u %u %u",
                            (unsigned)image.header.w, (unsigned)image.header.h,
                            (unsigned)(row_bytes * image.header.h));
-    bool ok = n > 0 && (size_t)n < sizeof(header) - prefix && send_bytes(header, prefix + n);
+    bool ok = n > 0 && (size_t)n < sizeof(header) && send_dev_header(token, header);
     for (unsigned y = 0; ok && y < image.header.h; ++y) {
         ok = send_bytes(image.data + y * image.header.stride, row_bytes);
     }
@@ -177,7 +177,8 @@ static bool send_dev_header(const char *token, const char *response)
 {
     char header[64] = FRAME_START;
     const size_t prefix = sizeof(FRAME_START) - 1;
-    const int n = snprintf(header + prefix, sizeof(header) - prefix, "%s %s\n", token, response);
+    const int n = token[0] ? snprintf(header + prefix, sizeof(header) - prefix, "%s %s\n", token, response)
+                           : snprintf(header + prefix, sizeof(header) - prefix, "%s\n", response);
     return n > 0 && (size_t)n < sizeof(header) - prefix && send_bytes(header, prefix + n);
 }
 
@@ -210,8 +211,20 @@ static bool valid_token(const char *token)
 
 static bool run_command(const char *command)
 {
+    // UI requests carry a token so a previous response cannot acknowledge a new action.
+    char token[9] = {0};
+    if (strncmp(command, "ui ", 3) == 0 && strlen(command) > 12 && command[11] == ' ') {
+        memcpy(token, command + 3, 8);
+        token[8] = '\0';
+        if (valid_token(token)) {
+            command += 12;
+        } else {
+            return send_dev_header("", "ERROR unknown command");
+        }
+    }
+
     if (strcmp(command, "screen") == 0) {
-        return send_screen();
+        return send_screen(token);
     }
 
     if (strncmp(command, "state ", 6) == 0 && valid_token(command + 6)) {
@@ -230,39 +243,32 @@ static bool run_command(const char *command)
     if (strcmp(command, "battery") == 0) {
         const battery_status_t status = battery_status();
         if (status.percent == BATTERY_UNKNOWN) {
-            static const char unavailable[] = FRAME_START "BATTERY unavailable\n";
-            return send_bytes(unavailable, sizeof(unavailable) - 1);
+            return send_dev_header(token, "BATTERY unavailable");
         }
         if (status.percent == BATTERY_ABSENT) {
-            static const char absent[] = FRAME_START "BATTERY absent\n";
-            return send_bytes(absent, sizeof(absent) - 1);
+            return send_dev_header(token, "BATTERY absent");
         }
 
-        char reply[40] = FRAME_START;
-        const size_t prefix = sizeof(FRAME_START) - 1;
-        const int n = snprintf(reply + prefix, sizeof(reply) - prefix, "BATTERY %d %s\n",
+        char reply[40];
+        const int n = snprintf(reply, sizeof(reply), "BATTERY %d %s",
                                status.percent, status.charging > 0 ? "charging" : "idle");
-        return n > 0 && (size_t)n < sizeof(reply) - prefix && send_bytes(reply, prefix + n);
+        return n > 0 && (size_t)n < sizeof(reply) && send_dev_header(token, reply);
     }
 
     if (strcmp(command, "power") == 0) {
         if (ui_debug_power_press()) {
-            static const char ok[] = FRAME_START "OK\n";
-            return send_bytes(ok, sizeof(ok) - 1);
+            return send_dev_header(token, "OK");
         }
-        static const char error[] = FRAME_START "ERROR display unavailable\n";
-        return send_bytes(error, sizeof(error) - 1);
+        return send_dev_header(token, "ERROR display unavailable");
     }
 
     char x[4], y[4], space[2], extra;
     if (strncmp(command, "tap ", 4) == 0 &&
         sscanf(command + 4, "%3[0-9]%1[ ]%3[0-9]%c", x, space, y, &extra) == 3) {
         if (ui_debug_tap(atoi(x), atoi(y))) {
-            static const char ok[] = FRAME_START "OK\n";
-            return send_bytes(ok, sizeof(ok) - 1);
+            return send_dev_header(token, "OK");
         }
-        static const char error[] = FRAME_START "ERROR invalid coordinates or display unavailable\n";
-        return send_bytes(error, sizeof(error) - 1);
+        return send_dev_header(token, "ERROR invalid coordinates or display unavailable");
     }
 
     static const char error[] = FRAME_START "ERROR unknown command\n";
