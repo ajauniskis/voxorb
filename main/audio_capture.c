@@ -23,6 +23,7 @@ static atomic_uint underrun_frames;
 static atomic_uint overrun_frames;
 static atomic_uint read_failures;
 static atomic_bool muted;
+static unsigned input_generation;
 static bool usb_host_awake;
 static bool usb_interface_selected;
 static int64_t usb_state_changed_us;
@@ -77,10 +78,11 @@ static bool is_streaming(int64_t now_us)
     return last_pull_us && now_us - last_pull_us < STREAM_TIMEOUT_US;
 }
 
-// Called with the capture lock held. A new USB stream must never send queued
-// microphone samples from before the host started or resumed it.
+// Called with the capture lock held. Invalidate a codec read that is still in flight
+// so it cannot enqueue an old block after the discard.
 static void discard_queued_audio(void)
 {
+    ++input_generation;
     atomic_store_explicit(&read_position,
                           atomic_load_explicit(&write_position, memory_order_acquire),
                           memory_order_release);
@@ -162,10 +164,18 @@ void audio_capture_note_read_failure(void)
     atomic_fetch_add_explicit(&read_failures, 1, memory_order_relaxed);
 }
 
-void audio_capture_submit(const audio_capture_frame_t *frames, size_t count)
+unsigned audio_capture_input_generation(void)
 {
     capture_lock_acquire();
-    if (audio_capture_is_muted()) {
+    const unsigned generation = input_generation;
+    capture_lock_release();
+    return generation;
+}
+
+void audio_capture_submit(const audio_capture_frame_t *frames, size_t count, unsigned generation)
+{
+    capture_lock_acquire();
+    if (generation != input_generation || audio_capture_is_muted()) {
         capture_lock_release();
         return;
     }
