@@ -9,26 +9,26 @@ static void test_meter_windows(void)
 
     audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 1000);
     audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 2000);
-    audio_capture_submit(input, 1);
+    audio_capture_submit(input, 1, audio_capture_generation());
     audio_capture_read_mono(mono, 4799, 3000);
     audio_capture_meter_t meter = audio_capture_meter(3000);
     assert(meter.streaming);
     assert(meter.completed_windows == 0);
 
-    audio_capture_submit(input + 1, 1);
+    audio_capture_submit(input + 1, 1, audio_capture_generation());
     audio_capture_read_mono(mono, 1, 4000);
     meter = audio_capture_meter(4000);
     assert(meter.completed_windows == 1);
     assert(meter.peak == 32768);
     assert(audio_capture_meter(5000).peak == 32768);
 
-    audio_capture_submit(input + 1, 1);
+    audio_capture_submit(input + 1, 1, audio_capture_generation());
     audio_capture_read_mono(mono, 4800, 100000);
     meter = audio_capture_meter(100000);
     assert(meter.completed_windows == 2);
     assert(meter.peak == 200);
 
-    audio_capture_submit(input, 1);
+    audio_capture_submit(input, 1, audio_capture_generation());
     audio_capture_read_mono(mono, 4799, 200000);
     audio_capture_set_muted(true);
     meter = audio_capture_meter(200000);
@@ -37,7 +37,7 @@ static void test_meter_windows(void)
 
     audio_capture_read_mono(mono, 4800, 300000);
     audio_capture_set_muted(false);
-    audio_capture_submit(input + 1, 1);
+    audio_capture_submit(input + 1, 1, audio_capture_generation());
     audio_capture_read_mono(mono, 4799, 400000);
     assert(audio_capture_meter(400000).completed_windows == 0);
     audio_capture_read_mono(mono, 1, 401000);
@@ -45,12 +45,12 @@ static void test_meter_windows(void)
     assert(meter.completed_windows == 1);
     assert(meter.peak == 200);
 
-    audio_capture_submit(input, 1);
+    audio_capture_submit(input, 1, audio_capture_generation());
     audio_capture_read_mono(mono, 4799, 500000);
     assert(audio_capture_meter(999999).streaming);
     meter = audio_capture_meter(1000000);
     assert(!meter.streaming && meter.peak == 0);
-    audio_capture_submit(input + 1, 1);
+    audio_capture_submit(input + 1, 1, audio_capture_generation());
     audio_capture_read_mono(mono, 4800, 1000001);
     meter = audio_capture_meter(1000001);
     assert(meter.streaming && meter.completed_windows == 1);
@@ -71,9 +71,9 @@ static void test_ring_wraparound(void)
     audio_capture_reset_muted();
     assert(audio_capture_set_muted(false));
     const unsigned overruns = audio_capture_stats().overrun_frames;
-    audio_capture_submit(incoming, AUDIO_CAPTURE_CAPACITY);
+    audio_capture_submit(incoming, AUDIO_CAPTURE_CAPACITY, audio_capture_generation());
     assert(audio_capture_read(outgoing, 3) == 3);
-    audio_capture_submit(refill, 4);
+    audio_capture_submit(refill, 4, audio_capture_generation());
     assert(audio_capture_stats().overrun_frames == overruns + 1);
     assert(audio_capture_read(outgoing, AUDIO_CAPTURE_CAPACITY) == AUDIO_CAPTURE_CAPACITY);
     for (size_t i = 0; i < AUDIO_CAPTURE_CAPACITY - 3; ++i) {
@@ -92,11 +92,26 @@ static void test_mono_partial_underrun(void)
     int16_t mono[] = {99, 99, 99, 99};
     const unsigned underruns = audio_capture_stats().underrun_frames;
 
-    audio_capture_submit(input, 2);
+    audio_capture_submit(input, 2, audio_capture_generation());
     assert(audio_capture_read_mono(mono, 4, 3500000) == 2);
     assert(mono[0] == -28 && mono[1] == 48);
     assert(mono[2] == 0 && mono[3] == 0);
     assert(audio_capture_stats().underrun_frames == underruns + 2);
+}
+
+static void test_read_crossing_mute_is_discarded(void)
+{
+    const audio_capture_frame_t old = {{1000, 1000}};
+    const audio_capture_frame_t fresh = {{50, 50}};
+    audio_capture_frame_t output;
+    const unsigned generation = audio_capture_generation();
+    assert(audio_capture_set_muted(true));
+    assert(audio_capture_set_muted(false));
+    audio_capture_submit(&old, 1, generation);
+    audio_capture_submit(&fresh, 1, audio_capture_generation());
+    assert(audio_capture_read(&output, 1) == 1);
+    assert(output.pcm[0] == 50 && output.pcm[1] == 50);
+    assert(audio_capture_read(&output, 1) == 0);
 }
 
 int main(void)
@@ -105,32 +120,32 @@ int main(void)
         {{-32768, 32767}}, {{1000, -500}}, {{10000, 10000}}, {{-10000, -10000}},
     };
     int16_t mono[4];
-    audio_capture_submit(input, 4);
+    audio_capture_submit(input, 4, audio_capture_generation());
     assert(audio_capture_read_mono(mono, 4, 1) == 4);
     assert(mono[0] == 0);
     assert(mono[1] == 1000);
     assert(mono[2] == INT16_MAX);
     assert(mono[3] == INT16_MIN);
 
-    audio_capture_submit(input, 4);
+    audio_capture_submit(input, 4, audio_capture_generation());
     assert(audio_capture_set_muted(true));
     assert(audio_capture_is_muted());
     assert(audio_capture_read_mono(mono, 4, 1) == 0);
-    audio_capture_submit(input, 4);
+    audio_capture_submit(input, 4, audio_capture_generation());
     assert(!audio_capture_set_muted(true));
     assert(audio_capture_read_mono(mono, 4, 1) == 0);
     for (size_t i = 0; i < 4; ++i) assert(mono[i] == 0);
     assert(audio_capture_set_muted(false));
     assert(!audio_capture_is_muted());
-    audio_capture_submit(input + 1, 1);
+    audio_capture_submit(input + 1, 1, audio_capture_generation());
     assert(!audio_capture_set_muted(false));
     assert(audio_capture_read_mono(mono, 1, 1) == 1);
     assert(mono[0] == 1000);
 
-    audio_capture_submit(input + 1, 1);
+    audio_capture_submit(input + 1, 1, audio_capture_generation());
     audio_capture_reset_muted();
     assert(audio_capture_is_muted());
-    audio_capture_submit(input + 1, 1);
+    audio_capture_submit(input + 1, 1, audio_capture_generation());
     assert(audio_capture_set_muted(false));
     assert(audio_capture_read_mono(mono, 1, 1) == 0);
     assert(mono[0] == 0);
@@ -142,7 +157,7 @@ int main(void)
 
     assert(audio_capture_stats().read_failures == 0);
     audio_capture_note_read_failure();
-    audio_capture_submit(incoming, AUDIO_CAPTURE_CAPACITY + 1);
+    audio_capture_submit(incoming, AUDIO_CAPTURE_CAPACITY + 1, audio_capture_generation());
     assert(audio_capture_read(outgoing, AUDIO_CAPTURE_CAPACITY + 1) == AUDIO_CAPTURE_CAPACITY);
     for (size_t i = 0; i < AUDIO_CAPTURE_CAPACITY; ++i) {
         assert(outgoing[i].pcm[0] == incoming[i].pcm[0]);
@@ -156,4 +171,5 @@ int main(void)
     test_meter_windows();
     test_ring_wraparound();
     test_mono_partial_underrun();
+    test_read_crossing_mute_is_discarded();
 }

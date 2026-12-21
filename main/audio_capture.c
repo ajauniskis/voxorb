@@ -23,6 +23,7 @@ static atomic_uint underrun_frames;
 static atomic_uint overrun_frames;
 static atomic_uint read_failures;
 static atomic_bool muted;
+static atomic_uint capture_generation;
 static bool usb_host_awake;
 static bool usb_interface_selected;
 static int64_t usb_state_changed_us;
@@ -139,6 +140,7 @@ static bool set_muted(bool value, bool discard_pending)
     capture_lock_acquire();
     const bool changed = audio_capture_is_muted() != value;
     if (changed || discard_pending) {
+        atomic_fetch_add_explicit(&capture_generation, 1, memory_order_relaxed);
         reset_meter();
         atomic_store_explicit(&muted, value, memory_order_release);
         discard_queued_audio();
@@ -162,10 +164,15 @@ void audio_capture_note_read_failure(void)
     atomic_fetch_add_explicit(&read_failures, 1, memory_order_relaxed);
 }
 
-void audio_capture_submit(const audio_capture_frame_t *frames, size_t count)
+unsigned audio_capture_generation(void)
+{
+    return atomic_load_explicit(&capture_generation, memory_order_relaxed);
+}
+
+void audio_capture_submit(const audio_capture_frame_t *frames, size_t count, unsigned generation)
 {
     capture_lock_acquire();
-    if (audio_capture_is_muted()) {
+    if (audio_capture_is_muted() || generation != audio_capture_generation()) {
         capture_lock_release();
         return;
     }

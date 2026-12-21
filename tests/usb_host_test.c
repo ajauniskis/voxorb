@@ -96,10 +96,10 @@ static void test_microphone_stream_transitions(void)
     assert(!audio_capture_meter(1001).streaming);
     assert(audio_capture_set_muted(false));
 
-    audio_capture_submit(&old, 1);
+    audio_capture_submit(&old, 1, audio_capture_generation());
     now_us = 2000;
     voxorb_usb_mic_interface_changed(true);
-    audio_capture_submit(&fresh, 1);
+    audio_capture_submit(&fresh, 1, audio_capture_generation());
     assert(audio_capture_read_mono(mono, 0, 2001) == 0);
     assert(!audio_capture_meter(2001).streaming);
     assert(audio_capture_read_mono(mono, 1, 2000) == 0 && mono[0] == 0);
@@ -112,11 +112,11 @@ static void test_microphone_stream_transitions(void)
     tud_suspend_cb(false);
     assert(usb_host_epoch() == ++epoch);
     assert(!audio_capture_meter(3000).streaming);
-    audio_capture_submit(&old, 1);
+    audio_capture_submit(&old, 1, audio_capture_generation());
     now_us = 4000;
     tud_resume_cb();
     assert(usb_host_epoch() == epoch);
-    audio_capture_submit(&fresh, 1);
+    audio_capture_submit(&fresh, 1, audio_capture_generation());
 
     // A delayed pull from before resume must leave the fresh frame for the live stream.
     assert(audio_capture_read_mono(mono, 1, 3999) == 0 && mono[0] == 0);
