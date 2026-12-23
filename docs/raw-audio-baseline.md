@@ -111,7 +111,7 @@ Recommend ESP-SR for issue #11 only if it improves listener word accuracy over t
 
 ## Results
 
-Status: diagnostic capture, mapping retry, desk corpus, ESP-SR replay, live-voice check, and blinded speech+keyboard and speech-only listener passes are done. Voxtype remains pending. WAV files stayed local. The evaluation corpus is stored outside the repo at `/home/ajauniskis/voxorb-eval/issue-10/`.
+Status: diagnostic capture, mapping retry, desk corpus, ESP-SR replay, live-voice check, and blinded speech+keyboard and speech-only listener passes are done. Voxtype remains pending. WAV files stayed local and were not committed.
 
 Board C49E7E10B5F0, Waveshare ESP32-S3-Touch-AMOLED-1.75C rev1.1. Replay firmware source `25d74e46b6d321cb5ef40ffd753d607a5043be39`, ESP-IDF v5.5.6. Phrase and typing string: `The quick brown fox jumps over the lazy dog.` Keyboard model was not recorded; the maintainer reported brown switches. Keyboard stayed in its normal desk position. Speech distance is mouth to board.
 
