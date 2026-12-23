@@ -111,9 +111,9 @@ Recommend ESP-SR for issue #11 only if it improves listener word accuracy over t
 
 ## Results
 
-Status: diagnostic capture, mapping retry, desk corpus, and ESP-SR replay are done. Listener scores, Voxtype, the live-voice check, and the issue #11 recommendation remain open. WAV files stayed local under `eval-local/`.
+Status: diagnostic capture, mapping retry, desk corpus, ESP-SR replay, and the live-voice check are done. Listener scores, Voxtype, and the issue #11 recommendation remain open. WAV files stayed local under `eval-local/`.
 
-Board C49E7E10B5F0, Waveshare ESP32-S3-Touch-AMOLED-1.75C rev1.1. Replay firmware source `25d74e46b6d321cb5ef40ffd753d607a5043be39`, ESP-IDF v5.5.6. Phrase and typing string: `The quick brown fox jumps over the lazy dog.` Keyboard model was not recorded. Keyboard stayed in its normal desk position. Speech distance is mouth to board.
+Board C49E7E10B5F0, Waveshare ESP32-S3-Touch-AMOLED-1.75C rev1.1. Replay firmware source `25d74e46b6d321cb5ef40ffd753d607a5043be39`, ESP-IDF v5.5.6. Phrase and typing string: `The quick brown fox jumps over the lazy dog.` Keyboard model was not recorded; the maintainer reported brown switches. Keyboard stayed in its normal desk position. Speech distance is mouth to board.
 
 | Item | Result |
 | --- | --- |
@@ -129,7 +129,7 @@ Board C49E7E10B5F0, Waveshare ESP32-S3-Touch-AMOLED-1.75C rev1.1. Replay firmwar
 | Intelligibility | pending listener pass; one phrase only, so phrase rotation was not possible |
 | Voxtype | pending; `voxtype` is not installed on the evaluation host |
 | Gain control | AGC raises level and does not flatten 20–60 cm speech; 0 clipped samples |
-| Live-voice | normal mono firmware `0.4.3-3-g96a3f26` restored; 2 s muted `arecord` returned 96,000 silent 48 kHz mono frames; unmuted live-voice check pending |
+| Live-voice | normal mono firmware `0.4.3-3-g96a3f26`; unmuted 10 s take `eval-local/live-voice-mono.wav`: 480,000 frames, 48 kHz mono, RMS 562.1, peak 6992, 0 clipped; capture reported +960 underrun and +960 overrun frames |
 | Recommendation for #11 | open until listener scores are in |
 
 ### Mapping retry
