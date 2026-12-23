@@ -46,6 +46,13 @@ class CliTests(unittest.TestCase):
             run.assert_called_once_with("test", [])
             ports.assert_not_called()
 
+    def test_eval_score_does_not_discover_usb(self):
+        with patch.object(cli, "run_tool", return_value=0) as run, \
+                patch.object(cli, "device_ports") as ports:
+            self.assertEqual(cli.main(["eval", "score", "ref.txt", "hyp.txt"]), 0)
+            run.assert_called_once_with("eval", ["score", "ref.txt", "hyp.txt"])
+            ports.assert_not_called()
+
     def test_qemu_skips_boot_if_build_fails(self):
         with patch.object(cli, "build", return_value=2) as build, \
                 patch.object(cli, "run_idf") as idf:

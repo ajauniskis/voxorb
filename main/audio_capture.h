@@ -31,6 +31,8 @@ typedef struct {
 size_t audio_capture_read(audio_capture_frame_t *frames, size_t count);
 // Reads +12 dB mono averages, saturates to S16, and zero-fills underruns. Returns frames copied.
 size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us);
+// Reads interleaved PCM slot samples with no downmix or digital gain. Returns frames copied.
+size_t audio_capture_read_stereo(int16_t *samples, size_t count, int64_t pull_us);
 typedef enum {
     MICROPHONE_STREAM_MOUNTED,
     MICROPHONE_STREAM_UNMOUNTED,
@@ -40,7 +42,7 @@ typedef enum {
     MICROPHONE_STREAM_INTERFACE_DESELECTED,
 } microphone_stream_event_t;
 
-// Timestamps use the same monotonic clock as audio_capture_read_mono.
+// Timestamps use the same monotonic clock as audio_capture_read_mono and audio_capture_read_stereo.
 void audio_capture_usb_transition(microphone_stream_event_t event, int64_t now_us);
 // A consistent snapshot of the latest completed 100 ms peak (0–32768) and its stream.
 audio_capture_meter_t audio_capture_meter(int64_t now_us);

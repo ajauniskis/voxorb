@@ -1,5 +1,6 @@
 #include <string.h>
 
+#include "sdkconfig.h"
 #include "audio_capture_input.h"
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev_defaults.h"
@@ -36,7 +37,11 @@ static uint32_t usb_mic_get_mute(void *ctx)
 static esp_err_t usb_mic_input(uint8_t *buf, size_t len, size_t *bytes_read, void *ctx)
 {
     (void)ctx;
+#if CONFIG_VOXORB_DIAGNOSTIC_STEREO
+    audio_capture_read_stereo((int16_t *)buf, len / (2 * sizeof(int16_t)), esp_timer_get_time());
+#else
     audio_capture_read_mono((int16_t *)buf, len / sizeof(int16_t), esp_timer_get_time());
+#endif
     *bytes_read = len;
     return ESP_OK;
 }
@@ -106,7 +111,11 @@ static bool microphone_start(void)
         ESP_LOGE(TAG, "Microphone capture task failed to start");
         return false;
     }
+#if CONFIG_VOXORB_DIAGNOSTIC_STEREO
+    ESP_LOGI(TAG, "ES7210 capture started at 48000 Hz, 16-bit stereo; USB output is raw stereo");
+#else
     ESP_LOGI(TAG, "ES7210 capture started at 48000 Hz, 16-bit stereo; USB output is mono");
+#endif
 
     return true;
 }

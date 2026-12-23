@@ -23,6 +23,7 @@ Every build uses composite USB descriptors with the microphone on interfaces
 board's eFuse MAC. The development build also adds the CDC log port.
 
 - **Dev (`build-dev`):** the configuration used during development. It adds a CDC serial log port on interfaces 2–3 and puts the updater on interface 4. It accepts unsigned development apps. Build it with `idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults" build`. See [dev build with logs](#dev-build-with-logs).
+- **Diag (`build-diag`):** development firmware with raw stereo USB capture for the [raw audio baseline](raw-audio-baseline.md). Normal dev and release builds keep the mono microphone.
 - **Release (`build`):** plain `idf.py build`. The updater is on interface 2 and logs go to UART0. The installed signed app accepts updates signed with its provisioned key.
 
 ## OTA development and recovery

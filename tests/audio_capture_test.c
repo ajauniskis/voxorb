@@ -104,6 +104,7 @@ static void test_mono_partial_underrun(void)
     assert(audio_capture_stats().underrun_frames == underruns + 2);
 }
 
+static void test_stereo_raw_slots(void);
 static void test_in_flight_codec_reads(void)
 {
     const audio_capture_frame_t stale = {{100, 100}};
@@ -185,4 +186,27 @@ int main(void)
     test_ring_wraparound();
     test_mono_partial_underrun();
     test_in_flight_codec_reads();
+    test_stereo_raw_slots();
+}
+
+static void test_stereo_raw_slots(void)
+{
+    const audio_capture_frame_t input[] = {{{-32768, 32767}}, {{1000, -500}}, {{9, 15}}};
+    int16_t stereo[8];
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 6000000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 6000001);
+    audio_capture_set_muted(false);
+    submit_current(input, 3);
+    assert(audio_capture_read_stereo(stereo, 4, 6000002) == 3);
+    assert(stereo[0] == -32768 && stereo[1] == 32767);
+    assert(stereo[2] == 1000 && stereo[3] == -500);
+    assert(stereo[4] == 9 && stereo[5] == 15);
+    assert(stereo[6] == 0 && stereo[7] == 0);
+
+    submit_current(input + 1, 1);
+    assert(audio_capture_set_muted(true));
+    assert(audio_capture_read_stereo(stereo, 2, 6000003) == 0);
+    assert(stereo[0] == 0 && stereo[1] == 0 && stereo[2] == 0 && stereo[3] == 0);
+    assert(audio_capture_set_muted(false));
 }

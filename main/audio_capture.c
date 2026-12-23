@@ -215,26 +215,49 @@ size_t audio_capture_read(audio_capture_frame_t *frames, size_t count)
     return copied;
 }
 
-size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
+static void note_meter_sample(int sample)
 {
-    capture_lock_acquire();
+    const unsigned magnitude = sample < 0 ? -sample : sample;
+    if (magnitude > peak_window) {
+        peak_window = magnitude;
+    }
+    if (++peak_window_frames == METER_WINDOW_FRAMES) {
+        completed_peak = peak_window;
+        ++completed_windows;
+        peak_window = 0;
+        peak_window_frames = 0;
+    }
+}
+
+static bool usb_pull_ready(size_t count, size_t sample_count, int16_t *samples, int64_t pull_us,
+                           bool *current_pull)
+{
     // Polls that straddle a lifecycle change belong to the previous USB state.
     // They must not consume samples queued for the new stream either.
     if (usb_state_changed_us && pull_us <= usb_state_changed_us) {
-        memset(samples, 0, count * sizeof(*samples));
-        capture_lock_release();
-        return 0;
+        memset(samples, 0, sample_count * sizeof(*samples));
+        return false;
     }
-    const bool current_pull = usb_host_awake && usb_interface_selected &&
-                              pull_us > usb_state_changed_us && count;
-    if (current_pull) {
+    *current_pull = usb_host_awake && usb_interface_selected &&
+                    pull_us > usb_state_changed_us && count;
+    if (*current_pull) {
         if (!is_streaming(pull_us)) {
             reset_meter();
         }
         last_pull_us = pull_us;
     }
     if (audio_capture_is_muted()) {
-        memset(samples, 0, count * sizeof(*samples));
+        memset(samples, 0, sample_count * sizeof(*samples));
+        return false;
+    }
+    return true;
+}
+
+size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
+{
+    capture_lock_acquire();
+    bool current_pull = false;
+    if (!usb_pull_ready(count, count, samples, pull_us, &current_pull)) {
         capture_lock_release();
         return 0;
     }
@@ -249,17 +272,37 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
             samples[i] = 0;
         }
         if (current_pull) {
-            const int sample = samples[i];
-            const unsigned magnitude = sample < 0 ? -sample : sample;
-            if (magnitude > peak_window) {
-                peak_window = magnitude;
-            }
-            if (++peak_window_frames == METER_WINDOW_FRAMES) {
-                completed_peak = peak_window;
-                ++completed_windows;
-                peak_window = 0;
-                peak_window_frames = 0;
-            }
+            note_meter_sample(samples[i]);
+        }
+    }
+    capture_lock_release();
+    return copied;
+}
+
+size_t audio_capture_read_stereo(int16_t *samples, size_t count, int64_t pull_us)
+{
+    capture_lock_acquire();
+    bool current_pull = false;
+    if (!usb_pull_ready(count, count * 2, samples, pull_us, &current_pull)) {
+        capture_lock_release();
+        return 0;
+    }
+    size_t copied = 0;
+    for (size_t i = 0; i < count; ++i) {
+        audio_capture_frame_t frame;
+        int16_t slot0 = 0;
+        int16_t slot1 = 0;
+        if (audio_capture_read_unlocked(&frame, 1) == 1) {
+            slot0 = frame.pcm[0];
+            slot1 = frame.pcm[1];
+            ++copied;
+        }
+        samples[i * 2] = slot0;
+        samples[i * 2 + 1] = slot1;
+        if (current_pull) {
+            const int peak0 = slot0 < 0 ? -slot0 : slot0;
+            const int peak1 = slot1 < 0 ? -slot1 : slot1;
+            note_meter_sample(peak0 > peak1 ? peak0 : peak1);
         }
     }
     capture_lock_release();

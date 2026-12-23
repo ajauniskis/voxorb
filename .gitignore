@@ -5,6 +5,10 @@
 .backup
 /build-dev/
 /sdkconfig.dev
+/build-diag/
+/sdkconfig.diag
+*.wav
+/eval-local/
 
 /.venv/
 __pycache__/

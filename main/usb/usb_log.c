@@ -17,6 +17,11 @@
 #include "../battery.h"
 #include "../mic_mute.h"
 #include "../ui.h"
+#include "sdkconfig.h"
+#if CONFIG_VOXORB_DIAGNOSTIC_STEREO
+#include "../afe_replay.h"
+#include "esp_heap_caps.h"
+#endif
 
 #define FRAME_START "\0VOXORB1 "
 #define SCREEN_END "\0VOXORB1 END\n"
@@ -271,6 +276,68 @@ static bool run_command(const char *command)
         return send_dev_header(token, "ERROR invalid coordinates or display unavailable");
     }
 
+#if CONFIG_VOXORB_DIAGNOSTIC_STEREO
+    if (strncmp(command, "replay ", 7) == 0) {
+        char token[9] = {0};
+        char config[16] = {0};
+        unsigned frames = 0;
+        if (sscanf(command + 7, "%8s %15s %u", token, config, &frames) != 3 || !valid_token(token) ||
+            frames == 0 || frames > 48000 * 30) {
+            return send_dev_header("", "ERROR invalid replay");
+        }
+        const size_t stereo_bytes = frames * 2 * sizeof(int16_t);
+        int16_t *stereo = heap_caps_malloc(stereo_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        int16_t *processed = heap_caps_malloc((frames / 3 + 8192) * sizeof(int16_t),
+                                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!stereo || !processed) {
+            heap_caps_free(stereo);
+            heap_caps_free(processed);
+            return send_dev_header(token, "ERROR replay memory");
+        }
+        if (!send_dev_header(token, "READY")) {
+            heap_caps_free(stereo);
+            heap_caps_free(processed);
+            return false;
+        }
+        uint8_t *next = (uint8_t *)stereo;
+        size_t remaining = stereo_bytes;
+        TickType_t last_read = xTaskGetTickCount();
+        while (remaining && tud_cdc_connected()) {
+            const uint32_t count = tud_cdc_read(next, remaining);
+            if (count) {
+                next += count;
+                remaining -= count;
+                last_read = xTaskGetTickCount();
+            } else if (xTaskGetTickCount() - last_read >= pdMS_TO_TICKS(5000)) {
+                break;
+            } else {
+                vTaskDelay(1);
+            }
+        }
+        if (remaining) {
+            heap_caps_free(stereo);
+            heap_caps_free(processed);
+            return send_dev_header(token, "ERROR replay truncated");
+        }
+        char failure[48] = {0};
+        const size_t produced = afe_replay_process(config, stereo, frames, processed,
+                                                   frames / 3 + 8192, failure, sizeof(failure));
+        heap_caps_free(stereo);
+        if (!produced) {
+            heap_caps_free(processed);
+            char reply[64];
+            snprintf(reply, sizeof(reply), "ERROR %s", failure[0] ? failure : "replay failed");
+            return send_dev_header(token, reply);
+        }
+        char pcm_header[24];
+        snprintf(pcm_header, sizeof(pcm_header), "PCM %u\n", (unsigned)(produced * sizeof(int16_t)));
+        const bool ok = send_bytes(pcm_header, strlen(pcm_header)) &&
+                        send_bytes(processed, produced * sizeof(int16_t));
+        heap_caps_free(processed);
+        return ok;
+    }
+#endif
+
     static const char error[] = FRAME_START "ERROR unknown command\n";
     return send_bytes(error, sizeof(error) - 1);
 }
@@ -278,7 +345,7 @@ static bool run_command(const char *command)
 static void usb_debug_task(void *arg)
 {
     (void)arg;
-    char command[32];
+    char command[80];
     size_t length = sizeof(command);
 
     for (;;) {
@@ -317,7 +384,12 @@ void usb_debug_start(bool microphone_ready)
 {
     s_microphone_ready = microphone_ready;
     // Snapshot renders LVGL widgets on this task, with the same stack budget as the BSP renderer.
-    if (s_tx_lock && xTaskCreate(usb_debug_task, "usb_debug", 8 * 1024, NULL, 2, NULL) != pdPASS) {
+#if CONFIG_VOXORB_DIAGNOSTIC_STEREO
+    const uint32_t stack = 16 * 1024;
+#else
+    const uint32_t stack = 8 * 1024;
+#endif
+    if (s_tx_lock && xTaskCreate(usb_debug_task, "usb_debug", stack, NULL, 2, NULL) != pdPASS) {
         ESP_LOGE("usb_debug", "Failed to start CDC command task");
     }
 }
