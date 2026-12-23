@@ -57,7 +57,7 @@ extern "C" {
 
 // CDC serial log port, dev builds only. Full speed packet size, small buffers. Log writes never block.
 #define CFG_TUD_CDC CONFIG_VOXORB_USB_CDC_LOG
-#define CFG_TUD_CDC_RX_BUFSIZE 64
+#define CFG_TUD_CDC_RX_BUFSIZE 4096
 #define CFG_TUD_CDC_TX_BUFSIZE 512
 #define CFG_TUD_CDC_EP_BUFSIZE 64
 

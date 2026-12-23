@@ -311,13 +311,15 @@ static bool run_command(const char *command)
             } else if (xTaskGetTickCount() - last_read >= pdMS_TO_TICKS(5000)) {
                 break;
             } else {
-                vTaskDelay(1);
+                taskYIELD();
             }
         }
         if (remaining) {
             heap_caps_free(stereo);
             heap_caps_free(processed);
-            return send_dev_header(token, "ERROR replay truncated");
+            char truncated[40];
+            snprintf(truncated, sizeof(truncated), "ERROR replay truncated %u", (unsigned)remaining);
+            return send_dev_header(token, truncated);
         }
         char failure[48] = {0};
         const size_t produced = afe_replay_process(config, stereo, frames, processed,

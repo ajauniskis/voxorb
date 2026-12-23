@@ -9,8 +9,46 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 
 static const char *TAG = "afe_replay";
+
+typedef struct {
+    const esp_afe_sr_iface_t *afe;
+    esp_afe_sr_data_t *afe_data;
+    int16_t *out_samples;
+    size_t out_capacity;
+    size_t produced;
+    volatile bool feed_done;
+    bool failed;
+    SemaphoreHandle_t done;
+} afe_fetch_job_t;
+
+static void afe_fetch_task(void *arg)
+{
+    afe_fetch_job_t *job = arg;
+    int idle = 0;
+    while (!job->failed && idle < 20) {
+        afe_fetch_result_t *result = job->afe->fetch_with_delay(job->afe_data, pdMS_TO_TICKS(50));
+        if (!result || result->ret_value == ESP_FAIL || result->data_size <= 0) {
+            if (job->feed_done) {
+                idle++;
+            }
+            continue;
+        }
+        idle = 0;
+        const size_t samples = result->data_size / sizeof(int16_t);
+        if (job->produced + samples > job->out_capacity) {
+            job->failed = true;
+            break;
+        }
+        memcpy(job->out_samples + job->produced, result->data, samples * sizeof(int16_t));
+        job->produced += samples;
+    }
+    xSemaphoreGive(job->done);
+    vTaskDelete(NULL);
+}
 
 static int16_t average3(int16_t a, int16_t b, int16_t c)
 {
@@ -106,50 +144,45 @@ size_t afe_replay_process(const char *config, const int16_t *stereo_48k, size_t 
         return 0;
     }
 
-    size_t produced = 0;
+    afe_fetch_job_t job = {
+        .afe = afe,
+        .afe_data = afe_data,
+        .out_samples = out_samples,
+        .out_capacity = out_capacity,
+        .done = xSemaphoreCreateBinary(),
+    };
+    if (!job.done || xTaskCreate(afe_fetch_task, "afe_fetch", 8 * 1024, &job, 5, NULL) != pdPASS) {
+        if (job.done) {
+            vSemaphoreDelete(job.done);
+        }
+        heap_caps_free(chunk_buf);
+        afe->destroy(afe_data);
+        heap_caps_free(feed_src);
+        snprintf(error, error_size, "AFE fetch task failed");
+        return 0;
+    }
+
     size_t fed = 0;
-    bool failed = false;
-    while (fed < frames_16k) {
+    while (fed < frames_16k && !job.failed) {
         const size_t remain = frames_16k - fed;
         const size_t take = remain < (size_t)chunk ? remain : (size_t)chunk;
         memset(chunk_buf, 0, chunk * feed_channels * sizeof(int16_t));
         memcpy(chunk_buf, feed_src + fed * feed_channels, take * feed_channels * sizeof(int16_t));
         afe->feed(afe_data, chunk_buf);
         fed += take;
-        afe_fetch_result_t *result = afe->fetch_with_delay(afe_data, pdMS_TO_TICKS(1000));
-        if (!result || result->ret_value == ESP_FAIL) {
-            failed = true;
-            break;
-        }
-        const size_t samples = result->data_size / sizeof(int16_t);
-        if (produced + samples > out_capacity) {
-            failed = true;
-            break;
-        }
-        memcpy(out_samples + produced, result->data, samples * sizeof(int16_t));
-        produced += samples;
     }
-    for (int drain = 0; !failed && drain < 8; ++drain) {
-        afe_fetch_result_t *result = afe->fetch_with_delay(afe_data, pdMS_TO_TICKS(20));
-        if (!result || result->ret_value == ESP_FAIL || result->data_size == 0) {
-            break;
-        }
-        const size_t samples = result->data_size / sizeof(int16_t);
-        if (produced + samples > out_capacity) {
-            failed = true;
-            break;
-        }
-        memcpy(out_samples + produced, result->data, samples * sizeof(int16_t));
-        produced += samples;
-    }
+    job.feed_done = true;
+    xSemaphoreTake(job.done, portMAX_DELAY);
+    vSemaphoreDelete(job.done);
 
     heap_caps_free(chunk_buf);
     afe->destroy(afe_data);
     heap_caps_free(feed_src);
-    if (failed || produced < frames_16k / 2) {
-        snprintf(error, error_size, failed ? "AFE fetch failed" : "AFE output truncated");
+    if (job.failed || job.produced < frames_16k / 2) {
+        snprintf(error, error_size, job.failed ? "AFE fetch failed" : "AFE truncated %u/%u",
+                 (unsigned)job.produced, (unsigned)frames_16k);
         ESP_LOGE(TAG, "replay %s failed", config);
         return 0;
     }
-    return produced;
+    return job.produced;
 }

@@ -102,6 +102,68 @@ class EvalTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "30"):
                 ev.replay("/dev/null", path, "s0-ns", Path(directory) / "out.wav")
 
+    def test_replay_accepts_ready_header_from_dev_firmware(self):
+        class FakePort:
+            def __init__(self):
+                self.writes = []
+                self.payload = b""
+                self._reads = []
+
+            def write(self, data):
+                self.writes.append(data)
+                if data.startswith(b"\0replay "):
+                    token = data.split()[1]
+                    self._reads.append(b"\0VOXORB1 " + token + b" READY\n")
+                elif len(data) == 12:
+                    pcm = struct.pack("<hhh", 10, 20, 30)
+                    self._reads.append(b"PCM 6\n" + pcm)
+                return len(data)
+
+            def read_until(self, expected=b"\n", size=None):
+                buf = self._reads.pop(0)
+                if expected in buf:
+                    index = buf.index(expected) + len(expected)
+                    rest = buf[index:]
+                    if rest:
+                        self._reads.insert(0, rest)
+                    return buf[:index]
+                return buf
+
+            def read(self, size):
+                buf = self._reads.pop(0)
+                return buf[:size]
+
+            def flush(self):
+                return None
+
+            write_timeout = 60
+
+            def close(self):
+                return None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return None
+
+        fake = FakePort()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "take.wav"
+            out = Path(directory) / "out.wav"
+            write_wav(path, 2, [(1, 2), (3, 4), (5, 6)])
+            original_open = ev.open_port if hasattr(ev, "open_port") else None
+            import tools.voxorb_dev as dev
+            real_open = dev.open_port
+            dev.open_port = lambda *args, **kwargs: fake
+            try:
+                result = ev.replay("/dev/fake", path, "s0-ns", out)
+            finally:
+                dev.open_port = real_open
+            self.assertEqual(result["frames"], 3)
+            self.assertEqual(ev.read_wav(out)["rate"], 16000)
+            self.assertIsNone(original_open)
+
 
 if __name__ == "__main__":
     unittest.main()

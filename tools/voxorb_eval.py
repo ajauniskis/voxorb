@@ -184,7 +184,7 @@ def replay(port, wav_path, config, out_path):
     with open_port(port, timeout=60) as serial:
         serial.write_timeout = 60
         header = reply_header(serial, b"replay", f"{config} {info['frames']}".encode("ascii"))
-        if not header.startswith(b"READY "):
+        if header.strip() != b"READY":
             raise ValueError(header.decode("ascii", errors="replace").strip())
         serial.write(payload)
         serial.flush()
