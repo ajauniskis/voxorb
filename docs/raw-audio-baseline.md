@@ -111,7 +111,7 @@ Recommend ESP-SR for issue #11 only if it improves listener word accuracy over t
 
 ## Results
 
-Status: diagnostic capture, mapping retry, desk corpus, ESP-SR replay, and the live-voice check are done. Listener scores, Voxtype, and the issue #11 recommendation remain open. WAV files stayed local under `eval-local/`.
+Status: diagnostic capture, mapping retry, desk corpus, ESP-SR replay, live-voice check, and a 27-clip speech+keyboard listener pass are done. Speech-only listener scores, Voxtype, and the issue #11 recommendation remain open. WAV files stayed local. The evaluation corpus is stored outside the repo at `/home/ajauniskis/voxorb-eval/issue-10/`.
 
 Board C49E7E10B5F0, Waveshare ESP32-S3-Touch-AMOLED-1.75C rev1.1. Replay firmware source `25d74e46b6d321cb5ef40ffd753d607a5043be39`, ESP-IDF v5.5.6. Phrase and typing string: `The quick brown fox jumps over the lazy dog.` Keyboard model was not recorded; the maintainer reported brown switches. Keyboard stayed in its normal desk position. Speech distance is mouth to board.
 
@@ -126,11 +126,11 @@ Board C49E7E10B5F0, Waveshare ESP32-S3-Touch-AMOLED-1.75C rev1.1. Replay firmwar
 | Mapping retry | inconclusive; keep PCM slot 0 and slot 1 |
 | Channel behavior | both slots present and synchronized; slot 0 slightly louder than slot 1 |
 | ESP-SR replay | 162/162 takes returned 16 kHz PCM |
-| Intelligibility | pending listener pass; one phrase only, so phrase rotation was not possible |
+| Intelligibility | 27-clip speech+keyboard pass: every candidate, including the current mono mix, scored 9/9 words at 20, 40, and 60 cm. One phrase only, written once per clip. Speech-only pass still pending |
 | Voxtype | pending; `voxtype` is not installed on the evaluation host |
 | Gain control | AGC raises level and does not flatten 20–60 cm speech; 0 clipped samples |
-| Live-voice | normal mono firmware `0.4.3-3-g96a3f26`; unmuted 10 s take `eval-local/live-voice-mono.wav`: 480,000 frames, 48 kHz mono, RMS 562.1, peak 6992, 0 clipped; capture reported +960 underrun and +960 overrun frames |
-| Recommendation for #11 | open until listener scores are in |
+| Live-voice | normal mono firmware `0.4.3-3-g96a3f26`; unmuted 10 s take `live-voice-mono.wav`: 480,000 frames, 48 kHz mono, RMS 562.1, peak 6992, 0 clipped; capture reported +960 underrun and +960 overrun frames |
+| Recommendation for #11 | ESP-SR did not beat mono on word accuracy in the speech+keyboard pass. Single-slot NS was never rated as drowning speech; mono was rated as drowning speech at all three distances. Speech-only clarity still unchecked |
 
 ### Mapping retry
 
@@ -163,10 +163,26 @@ Slot 0 is about 0.3 dB louder than slot 1 on speech. Keyboard RMS stays similar 
 
 ### Gain control
 
-Untouched processed outputs, zero clipped samples. AGC multiplies single-slot keyboard RMS by about 2.78× at every distance. Dual-slot SE+AGC multiplies keyboard RMS by 1.59–1.84×. AGC raises speech level and does not hold 20/40/60 cm speech at one RMS. Whether that extra keyboard level is audible between phrases still needs a listen.
+Untouched processed outputs, zero clipped samples. AGC multiplies single-slot keyboard RMS by about 2.78× at every distance. Dual-slot SE+AGC multiplies keyboard RMS by 1.59–1.84×. AGC raises speech level and does not hold 20/40/60 cm speech at one RMS. On the speech+keyboard listen, the maintainer heard keyboard on every clip. Current mono was rated `drowns speech` at 20, 40, and 60 cm. Single-slot NS (`s0-ns`, `s1-ns`) was never rated `drowns speech`. Dual-slot SE still drew static comments.
 
 ### Replay
 
 All 27 stereo takes replayed through all six configs: 162/162 succeeded. A 10 s 48 kHz take is 160000 frames after 48→16 kHz averaging. Returned lengths were 157184–160256 frames, mostly 159744, because ESP-SR fetch emits 512-sample chunks.
 
-Listener word counts and the #11 recommendation stay open until the blinded transcription pass.
+### Listener pass
+
+Blinded, level-matched, 16 kHz clips. The maintainer transcribed take 1 of speech+keyboard at each distance: `clip-028`–`036`, `clip-082`–`090`, `clip-136`–`144`. Reference phrase: `The quick brown fox jumps over the lazy dog.`
+
+| Candidate | Words | 20 cm keyboard | 40 cm keyboard | 60 cm keyboard |
+| --- | --- | --- | --- | --- |
+| mono mix | 27/27 | drowns speech | drowns speech, static | drowns speech, static |
+| slot 0 | 27/27 | annoying, static | drowns speech, static | drowns speech, static |
+| slot 1 | 27/27 | annoying | annoying, static | annoying, static |
+| `s0-ns` | 27/27 | ok | annoying | ok |
+| `s0-ns-agc` | 27/27 | ok | annoying | annoying |
+| `s1-ns` | 27/27 | ok | annoying | ok |
+| `s1-ns-agc` | 27/27 | annoying | annoying | ok |
+| `mm-se` | 27/27 | annoying, static | annoying, static | drowns speech, static |
+| `mm-se-agc` | 27/27 | drowns speech, static | annoying, static | annoying, static |
+
+Word accuracy did not separate the candidates. The written #11 rule required ESP-SR to beat mono on words at two or more keyboard-noise distances, so that rule is not met. Keyboard comfort did separate them: current mono was the worst, single-slot NS the least bad. The maintainer noted dictation usually has no keyboard, so speech-only clarity still needs a listen before treating NS as a Voice default.
