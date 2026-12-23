@@ -111,7 +111,7 @@ Recommend ESP-SR for issue #11 only if it improves listener word accuracy over t
 
 ## Results
 
-Status: diagnostic capture, mapping retry, desk corpus, ESP-SR replay, live-voice check, and a 27-clip speech+keyboard listener pass are done. Speech-only listener scores, Voxtype, and the issue #11 recommendation remain open. WAV files stayed local. The evaluation corpus is stored outside the repo at `/home/ajauniskis/voxorb-eval/issue-10/`.
+Status: diagnostic capture, mapping retry, desk corpus, ESP-SR replay, live-voice check, and blinded speech+keyboard and speech-only listener passes are done. Voxtype remains pending. WAV files stayed local. The evaluation corpus is stored outside the repo at `/home/ajauniskis/voxorb-eval/issue-10/`.
 
 Board C49E7E10B5F0, Waveshare ESP32-S3-Touch-AMOLED-1.75C rev1.1. Replay firmware source `25d74e46b6d321cb5ef40ffd753d607a5043be39`, ESP-IDF v5.5.6. Phrase and typing string: `The quick brown fox jumps over the lazy dog.` Keyboard model was not recorded; the maintainer reported brown switches. Keyboard stayed in its normal desk position. Speech distance is mouth to board.
 
@@ -126,11 +126,11 @@ Board C49E7E10B5F0, Waveshare ESP32-S3-Touch-AMOLED-1.75C rev1.1. Replay firmwar
 | Mapping retry | inconclusive; keep PCM slot 0 and slot 1 |
 | Channel behavior | both slots present and synchronized; slot 0 slightly louder than slot 1 |
 | ESP-SR replay | 162/162 takes returned 16 kHz PCM |
-| Intelligibility | 27-clip speech+keyboard pass: every candidate, including the current mono mix, scored 9/9 words at 20, 40, and 60 cm. One phrase only, written once per clip. Speech-only pass still pending |
+| Intelligibility | Speech+keyboard and speech-only passes: every candidate, including the current mono mix, scored 9/9 words at 20, 40, and 60 cm. One phrase only, written once per clip |
 | Voxtype | pending; `voxtype` is not installed on the evaluation host |
 | Gain control | AGC raises level and does not flatten 20–60 cm speech; 0 clipped samples |
 | Live-voice | normal mono firmware `0.4.3-3-g96a3f26`; unmuted 10 s take `live-voice-mono.wav`: 480,000 frames, 48 kHz mono, RMS 562.1, peak 6992, 0 clipped; capture reported +960 underrun and +960 overrun frames |
-| Recommendation for #11 | ESP-SR did not beat mono on word accuracy in the speech+keyboard pass. Single-slot NS was never rated as drowning speech; mono was rated as drowning speech at all three distances. Speech-only clarity still unchecked |
+| Recommendation for #11 | Do not treat ESP-SR as a proven intelligibility upgrade. Keep Raw as the current 48 kHz mono mix. If Voice is added, start with single-slot WebRTC NS on PCM slot 0, AGC off. Dual-slot SE stays unused while mapping is inconclusive |
 
 ### Mapping retry
 
@@ -185,4 +185,22 @@ Blinded, level-matched, 16 kHz clips. The maintainer transcribed take 1 of speec
 | `mm-se` | 27/27 | annoying, static | annoying, static | drowns speech, static |
 | `mm-se-agc` | 27/27 | drowns speech, static | annoying, static | annoying, static |
 
-Word accuracy did not separate the candidates. The written #11 rule required ESP-SR to beat mono on words at two or more keyboard-noise distances, so that rule is not met. Keyboard comfort did separate them: current mono was the worst, single-slot NS the least bad. The maintainer noted dictation usually has no keyboard, so speech-only clarity still needs a listen before treating NS as a Voice default.
+Word accuracy did not separate the candidates. The written #11 rule required ESP-SR to beat mono on words at two or more keyboard-noise distances, so that rule is not met. Keyboard comfort did separate them: current mono was the worst, single-slot NS the least bad.
+
+Speech-only take 1 used `clip-001`–`009`, `clip-055`–`063`, and `clip-109`–`117`.
+
+| Candidate | Words | 20 cm speech | 40 cm speech | 60 cm speech |
+| --- | --- | --- | --- | --- |
+| mono mix | 27/27 | annoying, static | annoying, static | annoying, static, far |
+| slot 0 | 27/27 | ok, static | ok, static | ok, static |
+| slot 1 | 27/27 | ok, static | annoying, static | ok, static |
+| `s0-ns` | 27/27 | ok | ok | okish, far |
+| `s0-ns-agc` | 27/27 | ok | ok | okish |
+| `s1-ns` | 27/27 | ok | annoying | okish |
+| `s1-ns-agc` | 27/27 | ok | ok | okish |
+| `mm-se` | 27/27 | ok, static | ok, static | annoying, static, far |
+| `mm-se-agc` | 27/27 | ok, static | ok, static | okish, static, far |
+
+Speech-only words also tied. Current mono was the only candidate rated annoying at every speech-only distance. `s0-ns` and `s0-ns-agc` drew no static comments. At 60 cm several processed clips sounded far. NS did not drop speech-only words versus mono on this pass.
+
+Recommendation for #11: keep Raw as today’s mono firmware. Do not ship ESP-SR as a proven word-accuracy win. If a Voice mode is added anyway, use single-slot WebRTC NS on PCM slot 0 with AGC off, and leave dual-slot SE out until mapping is confirmed. Voxtype is still unrun.
