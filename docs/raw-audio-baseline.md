@@ -81,7 +81,7 @@ Record the ESP-SR version (`espressif/esp-sr` 2.6.2), AFE type `AFE_TYPE_VC`, th
 
 ## Scoring
 
-Have one listener transcribe anonymously labeled, level-matched clips before seeing the reference transcripts. Rotate phrases across candidates. Level-match with:
+Have one listener transcribe anonymously labeled, level-matched clips before seeing the reference transcripts. Rotate phrases across candidates. Downsample 48 kHz references to 16 kHz with the same three-frame average used for replay, then level-match with:
 
 ```bash
 uv run --locked voxorb eval match eval-local/matched eval-local/take/mono.wav eval-local/take-s0-ns.wav
@@ -111,18 +111,62 @@ Recommend ESP-SR for issue #11 only if it improves listener word accuracy over t
 
 ## Results
 
-Status: tooling is in the tree. Hardware mapping, desk recordings, listener scores, ESP-SR output, and the issue #11 recommendation remain pending physical capture and a listener.
+Status: diagnostic capture, mapping retry, desk corpus, and ESP-SR replay are done. Listener scores, Voxtype, the live-voice check, and the issue #11 recommendation remain open. WAV files stayed local under `eval-local/`.
+
+Board C49E7E10B5F0, Waveshare ESP32-S3-Touch-AMOLED-1.75C rev1.1. Replay firmware source `25d74e46b6d321cb5ef40ffd753d607a5043be39`, ESP-IDF v5.5.6. Phrase and typing string: `The quick brown fox jumps over the lazy dog.` Keyboard model was not recorded. Keyboard stayed in its normal desk position. Speech distance is mouth to board.
 
 | Item | Result |
 | --- | --- |
-| Board revision | rev1.1 from the hardware baseline; confirm on the evaluation board |
-| Firmware / toolchain | ESP-IDF v5.5.6; diagnostic firmware pending board proof |
-| ESP-SR | espressif/esp-sr 2.6.2, AFE_TYPE_VC; single-slot WebRTC NS; dual-slot SE(BSS) |
+| Board revision | rev1.1; evaluation board C49E7E10B5F0 |
+| Firmware / toolchain | ESP-IDF v5.5.6; diagnostic replay on `25d74e4` |
+| ESP-SR | espressif/esp-sr 2.6.2, AFE_TYPE_VC; single-slot WebRTC NS; dual-slot SE(BSS); AEC off |
 | Commands | `voxorb build diag`, `voxorb eval record/derive/map/replay/match/measure/score` |
-| Capture conditions | pending desk corpus: 20/40/60 cm, speech, keyboard, speech+keyboard, three takes |
-| Clip identifiers | pending local WAV names under `eval-local/` |
-| Mapping retry | pending physical isolation with a standalone speaker |
-| Channel behavior | pending stereo capture |
-| Intelligibility | pending listener pass |
-| Gain control | pending untouched processed outputs |
-| Recommendation for #11 | open until the comparison is complete |
+| Capture conditions | 20/40/60 cm, speech, keyboard, speech+keyboard, three 10 s takes each |
+| Clip identifiers | `eval-local/{20,40,60}cm-{speech,keyboard,both}-{1,2,3}.wav` plus derived `slot0`/`slot1`/`mono` and `-{config}.wav` |
+| Mapping retry | inconclusive; keep PCM slot 0 and slot 1 |
+| Channel behavior | both slots present and synchronized; slot 0 slightly louder than slot 1 |
+| ESP-SR replay | 162/162 takes returned 16 kHz PCM |
+| Intelligibility | pending listener pass; one phrase only, so phrase rotation was not possible |
+| Voxtype | pending; `voxtype` is not installed on the evaluation host |
+| Gain control | AGC raises level and does not flatten 20–60 cm speech; 0 clipped samples |
+| Live-voice | pending restore of normal mono firmware |
+| Recommendation for #11 | open until listener scores are in |
+
+### Mapping retry
+
+Standalone-speaker isolation at hole A. Hole B was skipped after the maintainer noted the microphone holes are about 2 mm apart, so a 2 cm source cannot produce 6 dB of path difference.
+
+| Capture | Slot 0 quiet / tone RMS | Slot 1 quiet / tone RMS | Gain slot 0 / slot 1 | Separation |
+| --- | --- | --- | --- | --- |
+| Hole A, ~2 cm | 35.52 / 1377.93 | 39.09 / 1224.31 | 31.78 / 29.92 dB | 1.86 dB |
+| Hole A retry, closer and quieter | 32.72 / 172.83 | 36.20 / 162.93 | 14.45 / 13.07 dB | 1.39 dB |
+
+Both separations are below 6 dB. Labels stay PCM slot 0 and slot 1. Dual-slot SE results are not attributed to a physical microphone.
+
+### Channel levels
+
+Mean RMS of three takes. Raw slots and the current mono mix are 48 kHz. Processed outputs are 16 kHz. No take clipped.
+
+| Candidate | 20 cm speech | 40 cm speech | 60 cm speech | 20 cm keyboard | 40 cm keyboard | 60 cm keyboard | 20 cm both | 40 cm both | 60 cm both |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| slot 0 | 195.3 | 167.9 | 114.1 | 76.7 | 80.3 | 61.3 | 277.1 | 148.3 | 135.8 |
+| slot 1 | 189.3 | 158.3 | 110.7 | 73.2 | 74.4 | 58.9 | 260.3 | 140.4 | 131.4 |
+| mono mix | 759.4 | 641.9 | 434.7 | 265.4 | 283.0 | 208.6 | 1063.8 | 562.8 | 520.2 |
+| `s0-ns` | 169.3 | 148.6 | 92.4 | 52.6 | 53.9 | 34.6 | 234.9 | 107.1 | 106.0 |
+| `s0-ns-agc` | 470.1 | 412.7 | 256.6 | 146.1 | 149.7 | 96.0 | 652.2 | 297.3 | 294.3 |
+| `s1-ns` | 164.3 | 138.8 | 87.3 | 47.9 | 47.1 | 30.5 | 216.9 | 100.4 | 102.2 |
+| `s1-ns-agc` | 456.2 | 385.4 | 242.5 | 133.1 | 130.9 | 84.7 | 602.4 | 278.9 | 283.9 |
+| `mm-se` | 192.0 | 165.0 | 109.6 | 69.5 | 73.0 | 52.2 | 273.8 | 144.0 | 131.7 |
+| `mm-se-agc` | 368.6 | 317.8 | 198.4 | 120.8 | 134.4 | 83.1 | 521.9 | 248.4 | 234.9 |
+
+Slot 0 is about 0.3 dB louder than slot 1 on speech. Keyboard RMS stays similar from 20 cm to 40 cm because the keyboard did not move with the speaker. Single-slot NS lowers keyboard RMS more than dual-slot SE. Speech RMS still falls about 5 dB from 20 cm to 60 cm on every candidate, including AGC.
+
+### Gain control
+
+Untouched processed outputs, zero clipped samples. AGC multiplies single-slot keyboard RMS by about 2.78× at every distance. Dual-slot SE+AGC multiplies keyboard RMS by 1.59–1.84×. AGC raises speech level and does not hold 20/40/60 cm speech at one RMS. Whether that extra keyboard level is audible between phrases still needs a listen.
+
+### Replay
+
+All 27 stereo takes replayed through all six configs: 162/162 succeeded. A 10 s 48 kHz take is 160000 frames after 48→16 kHz averaging. Returned lengths were 157184–160256 frames, mostly 159744, because ESP-SR fetch emits 512-sample chunks.
+
+Listener word counts and the #11 recommendation stay open until the blinded transcription pass.
