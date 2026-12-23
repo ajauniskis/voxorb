@@ -11,6 +11,7 @@ import zlib
 
 FLASH_SIZE = 16 * 1024 * 1024
 STARTUP_MARKER = "Firmware baseline ready"
+CRASH_MARKERS = ("abort() was called", "Guru Meditation", "Rebooting...")
 
 
 def seed_ota(flash):
@@ -27,6 +28,21 @@ def seed_ota(flash):
             raise ValueError("QEMU requires an erased otadata partition")
         image.seek(offset)
         image.write(record)
+
+
+def check_startup(lines, returncode):
+    """Return the startup line when firmware stayed up for the smoke window."""
+    if returncode != 124:
+        raise ValueError(f"QEMU did not stay running (exit {returncode})")
+    startup = [line for line in lines if STARTUP_MARKER in line]
+    if len(startup) != 1:
+        raise ValueError("expected one firmware startup")
+    for marker in CRASH_MARKERS:
+        if any(marker in line for line in lines):
+            raise ValueError(f"firmware crashed ({marker})")
+    if sum(1 for line in lines if "rst:" in line) != 1:
+        raise ValueError("firmware reset during the smoke window")
+    return startup[0]
 
 
 def smoke(release_image):
@@ -55,10 +71,11 @@ def smoke(release_image):
             )
 
     lines = log.read_text(errors="replace").splitlines()
-    startup = next((line for line in lines if STARTUP_MARKER in line), None)
-    if result.returncode != 124 or startup is None:
+    try:
+        startup = check_startup(lines, result.returncode)
+    except ValueError as error:
         print("\n".join(lines[-20:]), file=sys.stderr)
-        raise ValueError(f"QEMU startup check failed (exit {result.returncode}). See {log}")
+        raise ValueError(f"QEMU startup check failed: {error}. See {log}") from error
     print(f"Checkout SHA {revision}")
     print(startup)
     print(f"QEMU log {log}")

@@ -273,9 +273,10 @@ Use the [VoxOrb flash and recovery skill](../.agents/skills/flash-recovery/SKILL
 Build host: Omarchy 4.6.0 (x86-64) with Python 3.13.18, CMake 4.5.1, Ninja 1.13.2, and the ESP-IDF-installed Xtensa GCC 14.2.0.
 
 ESP-IDF v5.5.6, Waveshare BSP 3.0.1, and `usb_device_uac` 1.3.2 pass `idf.py build`. The build emits upstream CMake policy warnings and three TinyUSB warnings about unused buffers in its audio driver. For OTA layouts, use the [QEMU smoke test](../.agents/skills/qemu/SKILL.md) with
-preseeded OTA metadata in the emulator image and 8 MiB emulated PSRAM. Look
-for `Firmware baseline ready` on UART0. The expected USB PHY failure follows
-because QEMU has no USB PHY.
+preseeded OTA metadata in the emulator image and 8 MiB emulated PSRAM. The
+check requires one `Firmware baseline ready` line on UART0 and fails if the
+firmware panics or reboots. The expected USB PHY failure follows because QEMU
+has no USB PHY.
 
 ### Physical checks pending
 
