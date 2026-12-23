@@ -129,7 +129,7 @@ Board C49E7E10B5F0, Waveshare ESP32-S3-Touch-AMOLED-1.75C rev1.1. Replay firmwar
 | Intelligibility | pending listener pass; one phrase only, so phrase rotation was not possible |
 | Voxtype | pending; `voxtype` is not installed on the evaluation host |
 | Gain control | AGC raises level and does not flatten 20–60 cm speech; 0 clipped samples |
-| Live-voice | pending restore of normal mono firmware |
+| Live-voice | normal mono firmware `0.4.3-3-g96a3f26` restored; 2 s muted `arecord` returned 96,000 silent 48 kHz mono frames; unmuted live-voice check pending |
 | Recommendation for #11 | open until listener scores are in |
 
 ### Mapping retry
