@@ -1,6 +1,8 @@
 #include <assert.h>
+#include <string.h>
 
 #include "audio_capture_input.h"
+#include "mic_volume.h"
 #include "voice.h"
 
 static void submit_current(const audio_capture_frame_t *frames, size_t count)
@@ -105,6 +107,87 @@ static void test_mono_partial_underrun(void)
     assert(audio_capture_stats().underrun_frames == underruns + 2);
 }
 
+static void test_raw_volume_attenuates_before_clamp(void)
+{
+    const audio_capture_frame_t input[] = {{{10000, 10000}}, {{-10000, -10000}}};
+    int16_t mono[2];
+
+    assert(audio_capture_volume() == 0);
+    assert(audio_capture_set_volume(-20 * 256));
+    submit_current(input, 2);
+    assert(audio_capture_read_mono(mono, 2, 3600000) == 2);
+    assert(mono[0] == 4000 && mono[1] == -4000);
+    assert(audio_capture_set_volume(0));
+}
+
+static void test_mic_volume_requests(void)
+{
+    uint8_t get[] = {0xa1, 2, 0, 2, 0, 2, 8, 0};
+    uint8_t set[] = {0x21, 1, 0, 2, 0, 2, 2, 0};
+    uint8_t response[8];
+    const uint8_t range[] = {1, 0, 0, 0xce, 0, 0, 0, 1};
+    const uint8_t minus_twenty[] = {0, 0xec};
+    const uint8_t full[] = {0, 0};
+
+    assert(mic_volume_get(get, response) == sizeof(range));
+    assert(memcmp(response, range, sizeof(range)) == 0);
+
+    audio_capture_set_muted(true);
+    assert(mic_volume_set(set, minus_twenty));
+    get[1] = 1;
+    get[6] = 2;
+    assert(mic_volume_get(get, response) == sizeof(minus_twenty));
+    assert(memcmp(response, minus_twenty, sizeof(minus_twenty)) == 0);
+
+    const uint8_t invalid[][2] = {{0, 1}, {0, 0xcd}, {255, 0xff}, {0, 0x80}};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        assert(!mic_volume_set(set, invalid[i]));
+    }
+    const uint8_t invalid_setup[] = {0x22, 2, 1, 3, 1, 3, 1, 1};
+    for (size_t i = 0; i < sizeof(set); ++i) {
+        const uint8_t original = set[i];
+        set[i] = invalid_setup[i];
+        assert(!mic_volume_set(set, full));
+        set[i] = original;
+    }
+    assert(!mic_volume_set(set, NULL));
+    get[2] = 1;
+    assert(mic_volume_get(get, response) == 0);
+    get[2] = 0;
+    assert(mic_volume_get(get, response) == sizeof(minus_twenty));
+    assert(memcmp(response, minus_twenty, sizeof(minus_twenty)) == 0);
+    assert(audio_capture_is_muted());
+    assert(mic_volume_set(set, full));
+    audio_capture_set_muted(false);
+}
+
+static void test_voice_volume_applies_to_queued_samples(void)
+{
+    const audio_capture_frame_t input[] = {{{12000, 0}}, {{12000, 0}}, {{12000, 0}}};
+    int16_t mono[3];
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 11000000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 11000001);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    submit_current(input, 3);
+    assert(audio_capture_read_mono(mono, 2, 11000002) == 0);
+    assert(audio_capture_read_mono(mono, 1, 11000003) == 1);
+    assert(mono[0] == INT16_MAX);
+    assert(audio_capture_set_volume(-20 * 256));
+    assert(audio_capture_read_mono(mono, 2, 11000004) == 2);
+    assert(mono[0] == 4800 && mono[1] == 4800);
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_UNMOUNTED, 11000005);
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 11000006);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 11000007);
+    assert(audio_capture_volume() == -20 * 256);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+    submit_current(input, 1);
+    assert(audio_capture_read_mono(mono, 1, 11000008) == 1);
+    assert(mono[0] == 2400);
+    assert(audio_capture_set_volume(0));
+}
+
 static void test_stereo_raw_slots(void);
 static void test_voice_mono_from_slot0(void);
 static void test_voice_mute_zeros(void);
@@ -194,6 +277,7 @@ int main(void)
     test_meter_windows();
     test_ring_wraparound();
     test_mono_partial_underrun();
+    test_raw_volume_attenuates_before_clamp();
     test_in_flight_codec_reads();
     test_stereo_raw_slots();
     test_voice_mono_from_slot0();
@@ -204,6 +288,8 @@ int main(void)
     test_voice_mute_drops_leftovers();
     test_voice_usb_underrun_counts_zero_fill();
     test_raw_read_does_not_count_usb_underrun();
+    test_mic_volume_requests();
+    test_voice_volume_applies_to_queued_samples();
 }
 
 // Host NS is an identity stub. Constant slot 0 = 300, slot 1 = 0:

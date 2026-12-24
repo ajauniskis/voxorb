@@ -34,7 +34,7 @@ typedef enum {
     AUDIO_CAPTURE_MODE_VOICE = 1,
 } audio_capture_mode_t;
 
-// Reads +12 dB mono averages, saturates to S16, and zero-fills underruns. Returns frames copied.
+// Reads mono PCM at the selected volume, saturates to S16, and zero-fills underruns. Returns frames copied.
 size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us);
 // Requests Raw or Voice. Returns whether Voice is running after the request.
 bool audio_capture_set_mode(audio_capture_mode_t mode);
@@ -62,3 +62,12 @@ audio_capture_stats_t audio_capture_stats(void);
 // USB-stream underrun/overrun notes used by the Voice pull and Voice queues.
 void audio_capture_note_stream_underrun(unsigned frames);
 void audio_capture_note_stream_overrun(unsigned frames);
+
+// Master capture volume in UAC units (1/256 dB). Zero dB preserves the 4x boost.
+enum {
+    AUDIO_CAPTURE_VOLUME_MIN = -50 * 256,
+    AUDIO_CAPTURE_VOLUME_MAX = 0,
+    AUDIO_CAPTURE_VOLUME_STEP = 256,
+};
+int16_t audio_capture_volume(void);
+bool audio_capture_set_volume(int16_t volume);

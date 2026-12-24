@@ -15,7 +15,7 @@
 // With USB_DEVICE_UAC_AS_PART the component hides its ITF enum, its CONFIG_UAC_TUSB_* identity options,
 // and the default descriptors. The project defines them here. Keep the identity in sync with sdkconfig.defaults.
 enum {
-    ITF_NUM_AUDIO_CONTROL = 0,
+    ITF_NUM_AUDIO_CONTROL = VOXORB_AUDIO_CONTROL_INTERFACE,
     ITF_NUM_AUDIO_STREAMING_MIC,
     ITF_NUM_TOTAL,
 };

@@ -8,7 +8,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 C_TESTS = {
-    "audio_capture": ["main/audio_capture.c", "main/voice.c"],
+    "audio_capture": ["main/audio_capture.c", "main/voice.c", "main/usb/mic_volume.c"],
     "settings": ["main/settings.c"],
     "screen_policy": ["main/screen_policy.c"],
     "usb_upload": ["main/usb/usb_upload.c", "main/usb/usb_update_receive.c"],

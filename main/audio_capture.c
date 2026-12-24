@@ -24,6 +24,7 @@ static atomic_uint underrun_frames;
 static atomic_uint overrun_frames;
 static atomic_uint read_failures;
 static atomic_bool muted;
+static atomic_int volume;
 static atomic_int mode;
 static unsigned input_generation;
 static bool usb_host_awake;
@@ -66,6 +67,42 @@ static void capture_lock_release(void)
 bool audio_capture_is_muted(void)
 {
     return atomic_load_explicit(&muted, memory_order_acquire);
+}
+
+// Q14 coefficients for the 4x boost with 0 through 50 dB attenuation.
+enum { OUTPUT_GAIN_SCALE = 1 << 14 };
+static const int32_t output_gain[] = {
+    65536, 58409, 52057, 46396, 41350, 36854, 32846, 29274, 26090, 23253,
+    20724, 18471, 16462, 14672, 13076, 11654, 10387, 9257, 8250, 7353,
+    6554, 5841, 5206, 4640, 4135, 3685, 3285, 2927, 2609, 2325,
+    2072, 1847, 1646, 1467, 1308, 1165, 1039, 926, 825, 735,
+    655, 584, 521, 464, 414, 369, 328, 293, 261, 233,
+    207,
+};
+_Static_assert(sizeof(output_gain) / sizeof(*output_gain) ==
+                   1 + (AUDIO_CAPTURE_VOLUME_MAX - AUDIO_CAPTURE_VOLUME_MIN) /
+                           AUDIO_CAPTURE_VOLUME_STEP,
+               "Expected one gain per supported volume");
+
+int16_t audio_capture_volume(void)
+{
+    return atomic_load_explicit(&volume, memory_order_relaxed);
+}
+
+bool audio_capture_set_volume(int16_t value)
+{
+    if (value < AUDIO_CAPTURE_VOLUME_MIN || value > AUDIO_CAPTURE_VOLUME_MAX ||
+        value % AUDIO_CAPTURE_VOLUME_STEP != 0) {
+        return false;
+    }
+    atomic_store_explicit(&volume, value, memory_order_relaxed);
+    return true;
+}
+
+static int16_t scale_output(int16_t sample, int32_t gain)
+{
+    const int32_t scaled = sample * gain / OUTPUT_GAIN_SCALE;
+    return scaled > INT16_MAX ? INT16_MAX : scaled < INT16_MIN ? INT16_MIN : scaled;
 }
 
 audio_capture_mode_t audio_capture_mode(void)
@@ -318,6 +355,7 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
         capture_lock_release();
         return 0;
     }
+    const int32_t gain = output_gain[-audio_capture_volume() / AUDIO_CAPTURE_VOLUME_STEP];
     size_t copied = 0;
     if (audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE) {
 #ifdef ESP_PLATFORM
@@ -330,8 +368,9 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
         if (copied < count) {
             audio_capture_note_stream_underrun((unsigned)(count - copied));
         }
-        if (current_pull) {
-            for (size_t i = 0; i < count; ++i) {
+        for (size_t i = 0; i < count; ++i) {
+            samples[i] = scale_output(samples[i], gain);
+            if (current_pull) {
                 note_meter_sample(samples[i]);
             }
         }
@@ -341,8 +380,8 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
     for (size_t i = 0; i < count; ++i) {
         audio_capture_frame_t frame;
         if (audio_capture_read_unlocked(&frame, 1) == 1) {
-            const int32_t boosted = (((int32_t)frame.pcm[0] + frame.pcm[1]) / 2) * 4;
-            samples[i] = boosted > INT16_MAX ? INT16_MAX : boosted < INT16_MIN ? INT16_MIN : boosted;
+            const int16_t mono = ((int32_t)frame.pcm[0] + frame.pcm[1]) / 2;
+            samples[i] = scale_output(mono, gain);
             ++copied;
         } else {
             samples[i] = 0;
