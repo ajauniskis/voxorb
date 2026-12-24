@@ -18,8 +18,10 @@ typedef struct {
     bool battery_charging;
     int boot_muted;
     int rotation;
+    int voice_mode;
     int saved_boot_muted;
     int saved_rotation;
+    int saved_voice_mode;
 } ui_debug_state_t;
 
 bool ui_debug_get_state(ui_debug_state_t *state);

@@ -38,7 +38,7 @@ A short audible tone indicating a change to the microphone's mute state.
 ## Screen and settings
 
 **Microphone screen**:
-The on-device screen showing microphone mute and streaming state, the audio level, and battery status while a USB host is ready.
+The on-device screen showing microphone mute and streaming state, the audio level, the running Mode, and battery status while a USB host is ready.
 
 **Settings screen**:
 The on-device screen for changing saved preferences, opened or closed with the PWR key.
@@ -51,6 +51,9 @@ The saved preference that keeps the microphone muted until an on-device tap afte
 
 **Display rotation**:
 The saved orientation of the screen and its touch controls, in quarter turns.
+
+**Mode**:
+The saved Raw or Voice choice for the microphone input. Raw is the averaged mix. Voice is single-slot noise suppression. The running Mode can fall back to Raw if Voice cannot start.
 
 **Battery status**:
 The reported battery presence, charge level, and charging state. A board can report an unavailable reading independently of battery absence.

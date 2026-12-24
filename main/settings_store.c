@@ -1,6 +1,8 @@
 #include "settings_store.h"
 
+#include "audio_capture.h"
 #include "bsp/esp-bsp.h"
+#include "sdkconfig.h"
 #include "esp_err.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_touch.h"
@@ -12,6 +14,7 @@ static const char *TAG = "voxorb_settings";
 static const char *NAMESPACE = "voxorb";
 
 static bool s_boot_muted;
+static bool s_voice_mode;
 static uint8_t s_rotation;
 static bool s_panel_cleared;
 
@@ -50,14 +53,15 @@ static int read_u8(nvs_handle_t handle, const char *key, uint8_t fallback)
     return err == ESP_OK ? value : -1;
 }
 
-void settings_store_read_saved(int *boot_muted, int *rotation)
+void settings_store_read_saved(int *boot_muted, int *rotation, int *voice_mode)
 {
     nvs_handle_t handle;
     esp_err_t err = nvs_open(NAMESPACE, NVS_READONLY, &handle);
-    *boot_muted = *rotation = err == ESP_ERR_NVS_NOT_FOUND ? 0 : -1;
+    *boot_muted = *rotation = *voice_mode = err == ESP_ERR_NVS_NOT_FOUND ? 0 : -1;
     if (err == ESP_OK) {
         *boot_muted = read_u8(handle, "boot_muted", 0);
         *rotation = read_u8(handle, "rotation", 0);
+        *voice_mode = read_u8(handle, "mode", 0);
         nvs_close(handle);
     }
 }
@@ -75,10 +79,19 @@ void settings_store_init(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "NVS unavailable (%s); using defaults", esp_err_to_name(err));
     }
-    int boot_muted, rotation;
-    settings_store_read_saved(&boot_muted, &rotation);
+    int boot_muted, rotation, voice_mode;
+    settings_store_read_saved(&boot_muted, &rotation, &voice_mode);
     s_boot_muted = boot_muted > 0;
+    s_voice_mode = voice_mode > 0;
     s_rotation = rotation < 0 ? 0 : rotation & 3;
+}
+
+void settings_store_apply_audio_mode(void)
+{
+#if !CONFIG_VOXORB_DIAGNOSTIC_STEREO
+    // Voice starts ESP-SR. Do that after USB is up so a failed start cannot keep the board from enumerating.
+    audio_capture_set_mode(s_voice_mode ? AUDIO_CAPTURE_MODE_VOICE : AUDIO_CAPTURE_MODE_RAW);
+#endif
 }
 
 bool settings_store_boot_muted(void)
@@ -90,6 +103,22 @@ void settings_store_set_boot_muted(bool muted)
 {
     s_boot_muted = muted;
     save_u8("boot_muted", muted);
+}
+
+bool settings_store_voice_mode(void)
+{
+    return s_voice_mode;
+}
+
+void settings_store_set_voice_mode(bool voice)
+{
+    if (s_voice_mode != voice) {
+        s_voice_mode = voice;
+        save_u8("mode", voice);
+    }
+#if !CONFIG_VOXORB_DIAGNOSTIC_STEREO
+    audio_capture_set_mode(voice ? AUDIO_CAPTURE_MODE_VOICE : AUDIO_CAPTURE_MODE_RAW);
+#endif
 }
 
 uint8_t settings_store_rotation(void)

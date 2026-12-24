@@ -5,9 +5,12 @@
 
 #include "cJSON.h"
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "tusb.h"
@@ -17,6 +20,7 @@
 #include "../battery.h"
 #include "../mic_mute.h"
 #include "../ui.h"
+#include "../voice.h"
 #include "sdkconfig.h"
 #if CONFIG_VOXORB_DIAGNOSTIC_STEREO
 #include "../afe_replay.h"
@@ -115,7 +119,8 @@ static bool add_display_state(cJSON *root)
     cJSON *current = cJSON_AddObjectToObject(settings, "current");
     cJSON *saved = cJSON_AddObjectToObject(settings, "saved");
     ui_debug_state_t state = {
-        .boot_muted = -1, .rotation = -1, .saved_boot_muted = -1, .saved_rotation = -1,
+        .boot_muted = -1, .rotation = -1, .voice_mode = -1,
+        .saved_boot_muted = -1, .saved_rotation = -1, .saved_voice_mode = -1,
     };
     const bool readable = ui_debug_get_state(&state);
     const int rotation = state.rotation < 0 ? -1 : state.rotation * 90;
@@ -133,11 +138,33 @@ static bool add_display_state(cJSON *root)
            add_optional_bool(ui, "battery_absent_icon", state.mic_mode ? state.battery_absent : -1) &&
            add_optional_bool(ui, "battery_charging_icon", state.mic_mode ? state.battery_charging : -1) &&
            cJSON_AddRawToObject(settings, "options",
-                                "{\"boot_muted\":[false,true],\"rotation_degrees\":[0,90,180,270]}") &&
+                                "{\"boot_muted\":[false,true],\"rotation_degrees\":[0,90,180,270],\"mode\":[\"raw\",\"voice\"]}") &&
            add_optional_bool(current, "boot_muted", state.boot_muted) &&
            add_optional_number(current, "rotation_degrees", rotation) &&
+           (state.voice_mode < 0 ? cJSON_AddNullToObject(current, "mode")
+                                 : cJSON_AddStringToObject(current, "mode",
+                                                           state.voice_mode ? "voice" : "raw")) &&
            add_optional_bool(saved, "boot_muted", state.saved_boot_muted) &&
-           add_optional_number(saved, "rotation_degrees", saved_rotation);
+           add_optional_number(saved, "rotation_degrees", saved_rotation) &&
+           (state.saved_voice_mode < 0 ? cJSON_AddNullToObject(saved, "mode")
+                                       : cJSON_AddStringToObject(saved, "mode",
+                                                                 state.saved_voice_mode ? "voice" : "raw"));
+}
+
+static unsigned cpu_busy_percent(void)
+{
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+    const uint32_t idle = (uint32_t)ulTaskGetIdleRunTimeCounterForCore(0) +
+                          (uint32_t)ulTaskGetIdleRunTimeCounterForCore(1);
+    const uint32_t total = (uint32_t)portGET_RUN_TIME_COUNTER_VALUE() * 2;
+    if (!total) {
+        return 0;
+    }
+    const uint32_t idle_percent = idle * 100 / total;
+    return idle_percent > 100 ? 0 : 100 - idle_percent;
+#else
+    return 0;
+#endif
 }
 
 static bool add_runtime_state(cJSON *root)
@@ -175,7 +202,12 @@ static bool add_runtime_state(cJSON *root)
            cJSON_AddNumberToObject(audio, "completed_windows", meter.completed_windows) &&
            cJSON_AddNumberToObject(audio, "underrun_frames", stats.underrun_frames) &&
            cJSON_AddNumberToObject(audio, "overrun_frames", stats.overrun_frames) &&
-           cJSON_AddNumberToObject(audio, "read_failures", stats.read_failures);
+           cJSON_AddNumberToObject(audio, "read_failures", stats.read_failures) &&
+           cJSON_AddNumberToObject(audio, "latency_us", voice_latency_us()) &&
+           cJSON_AddNumberToObject(audio, "heap_free", esp_get_free_heap_size()) &&
+           cJSON_AddNumberToObject(audio, "heap_min_free", esp_get_minimum_free_heap_size()) &&
+           cJSON_AddNumberToObject(audio, "psram_free", heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) &&
+           cJSON_AddNumberToObject(audio, "cpu_percent", cpu_busy_percent());
 }
 
 static bool send_dev_header(const char *token, const char *response)

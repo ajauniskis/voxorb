@@ -25,8 +25,12 @@ static inline settings_touch_flags_t settings_touch_flags(uint8_t quarter_turns)
 
 // Loads saved settings from NVS. Call before the UI or the microphone starts.
 void settings_store_init(void);
+// Applies the saved Raw/Voice Mode. Call after USB starts so Voice init cannot block enumeration.
+void settings_store_apply_audio_mode(void);
 bool settings_store_boot_muted(void);
 void settings_store_set_boot_muted(bool muted);
+bool settings_store_voice_mode(void);
+void settings_store_set_voice_mode(bool voice);
 uint8_t settings_store_rotation(void);
 // Saves the rotation and applies it to the panel. Call with the display started.
 void settings_store_set_rotation(uint8_t quarter_turns);
@@ -34,4 +38,4 @@ void settings_store_set_rotation(uint8_t quarter_turns);
 void settings_store_apply_display(void);
 
 // Effective boot preferences in NVS (including defaults), or -1 on a read error.
-void settings_store_read_saved(int *boot_muted, int *rotation);
+void settings_store_read_saved(int *boot_muted, int *rotation, int *voice_mode);

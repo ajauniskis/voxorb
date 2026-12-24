@@ -5,6 +5,7 @@
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -14,6 +15,7 @@
 #include "usb_device_uac.h"
 #include "usb/usb_host.h"
 #include "usb/usb_update.h"
+#include "voice.h"
 
 #if CONFIG_VOXORB_USB_CDC_LOG
 void usb_log_start(void);
@@ -149,6 +151,7 @@ void app_main(void)
         usb_update_startup_complete();
     }
     ui_start();
+    settings_store_apply_audio_mode();
 #if CONFIG_VOXORB_USB_CDC_LOG
     usb_debug_start(microphone_ready);
 #endif
@@ -162,5 +165,10 @@ void app_main(void)
         const audio_capture_stats_t stats = audio_capture_stats();
         ESP_LOGI(TAG, "Capture buffer frames: underrun=%u overrun=%u",
                  stats.underrun_frames, stats.overrun_frames);
+#if CONFIG_VOXORB_USB_CDC_LOG
+        ESP_LOGI(TAG, "Runtime: latency_us=%u heap_free=%u heap_min_free=%u",
+                 voice_latency_us(), (unsigned)esp_get_free_heap_size(),
+                 (unsigned)esp_get_minimum_free_heap_size());
+#endif
     }
 }

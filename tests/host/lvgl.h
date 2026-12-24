@@ -20,10 +20,22 @@ typedef enum {
     LV_ALIGN_LEFT_MID,
     LV_ALIGN_RIGHT_MID,
 } lv_align_t;
+typedef struct {
+    int32_t x;
+    int32_t y;
+} lv_point_t;
+typedef struct {
+    int32_t x1;
+    int32_t y1;
+    int32_t x2;
+    int32_t y2;
+} lv_area_t;
+typedef struct lv_indev_t lv_indev_t;
 
 enum {
     LV_EVENT_CLICKED = 1,
     LV_EVENT_VALUE_CHANGED = 2,
+    LV_EVENT_PRESSING = 3,
 };
 enum {
     LV_STATE_CHECKED = 0x0001,
@@ -36,6 +48,7 @@ enum {
 #define LV_OPA_COVER 255
 #define LV_SYMBOL_REFRESH "R"
 
+extern const lv_font_t lv_font_montserrat_18;
 extern const lv_font_t lv_font_montserrat_28;
 
 lv_obj_t *lv_obj_create(lv_obj_t *parent);
@@ -47,6 +60,10 @@ void lv_obj_align(lv_obj_t *obj, lv_align_t align, lv_coord_t x, lv_coord_t y);
 void lv_obj_set_clickable(lv_obj_t *obj, bool clickable);
 void lv_obj_set_style_bg_color(lv_obj_t *obj, lv_color_t color, uint32_t selector);
 void lv_obj_set_style_bg_opa(lv_obj_t *obj, uint8_t opa, uint32_t selector);
+void lv_obj_set_style_radius(lv_obj_t *obj, int radius, uint32_t selector);
+void lv_obj_get_coords(const lv_obj_t *obj, lv_area_t *coords);
+lv_indev_t *lv_indev_active(void);
+void lv_indev_get_point(const lv_indev_t *indev, lv_point_t *point);
 void lv_obj_set_style_text_color(lv_obj_t *obj, lv_color_t color, uint32_t selector);
 void lv_obj_set_style_text_font(lv_obj_t *obj, const lv_font_t *font, uint32_t selector);
 void lv_obj_set_hidden(lv_obj_t *obj, bool hidden);

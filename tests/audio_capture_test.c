@@ -1,6 +1,7 @@
 #include <assert.h>
 
 #include "audio_capture_input.h"
+#include "voice.h"
 
 static void submit_current(const audio_capture_frame_t *frames, size_t count)
 {
@@ -105,6 +106,14 @@ static void test_mono_partial_underrun(void)
 }
 
 static void test_stereo_raw_slots(void);
+static void test_voice_mono_from_slot0(void);
+static void test_voice_mute_zeros(void);
+static void test_voice_failure_falls_back_to_raw(void);
+static void test_voice_runtime_fallback_reads_raw(void);
+static void test_voice_usb_reselect_drops_leftovers(void);
+static void test_voice_mute_drops_leftovers(void);
+static void test_voice_usb_underrun_counts_zero_fill(void);
+static void test_raw_read_does_not_count_usb_underrun(void);
 static void test_in_flight_codec_reads(void)
 {
     const audio_capture_frame_t stale = {{100, 100}};
@@ -178,7 +187,7 @@ int main(void)
         assert(outgoing[i].pcm[1] == incoming[i].pcm[1]);
     }
     const audio_capture_stats_t stats = audio_capture_stats();
-    assert(stats.underrun_frames == 2);
+    assert(stats.underrun_frames == 1);
     assert(stats.overrun_frames == 1);
     assert(stats.read_failures == 1);
 
@@ -187,6 +196,161 @@ int main(void)
     test_mono_partial_underrun();
     test_in_flight_codec_reads();
     test_stereo_raw_slots();
+    test_voice_mono_from_slot0();
+    test_voice_mute_zeros();
+    test_voice_failure_falls_back_to_raw();
+    test_voice_runtime_fallback_reads_raw();
+    test_voice_usb_reselect_drops_leftovers();
+    test_voice_mute_drops_leftovers();
+    test_voice_usb_underrun_counts_zero_fill();
+    test_raw_read_does_not_count_usb_underrun();
+}
+
+// Host NS is an identity stub. Constant slot 0 = 300, slot 1 = 0:
+// Raw would mix to 600; Voice keeps slot 0, 3-frame averages, upsamples, then 4× boosts to 1200.
+static void test_voice_mono_from_slot0(void)
+{
+    const audio_capture_frame_t input[] = {{{300, 0}}, {{300, 0}}, {{300, 0}}};
+    int16_t mono[3];
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 7000000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 7000001);
+    audio_capture_set_muted(false);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE);
+    submit_current(input, 3);
+    assert(audio_capture_read_mono(mono, 3, 7000002) == 3);
+    assert(mono[0] == 1200 && mono[1] == 1200 && mono[2] == 1200);
+
+    // A second 3-frame window catches a 2-sample pending buffer overflow.
+    const audio_capture_frame_t next[] = {{{150, 0}}, {{150, 0}}, {{150, 0}}};
+    int16_t later[3];
+    submit_current(next, 3);
+    assert(audio_capture_read_mono(later, 3, 7000003) == 3);
+    assert(later[0] == 1200);
+    assert(later[1] == 1000 && later[2] == 800);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+}
+
+static void test_voice_mute_zeros(void)
+{
+    const audio_capture_frame_t input[] = {{{300, 0}}, {{300, 0}}, {{300, 0}}};
+    int16_t mono[3];
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 8000000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 8000001);
+    audio_capture_set_muted(false);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    submit_current(input, 3);
+    assert(audio_capture_set_muted(true));
+    assert(audio_capture_read_mono(mono, 3, 8000002) == 0);
+    assert(mono[0] == 0 && mono[1] == 0 && mono[2] == 0);
+    assert(audio_capture_set_muted(false));
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+}
+
+static void test_voice_failure_falls_back_to_raw(void)
+{
+    const audio_capture_frame_t input[] = {{{300, 0}}, {{300, 0}}, {{300, 0}}};
+    int16_t mono[3];
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 9000000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 9000001);
+    audio_capture_set_muted(false);
+    voice_test_fail_start(true);
+    assert(!audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_RAW);
+    submit_current(input, 3);
+    assert(audio_capture_read_mono(mono, 3, 9000002) == 3);
+    // Raw mix of slot 0=300 and slot 1=0, then 4× boost.
+    assert(mono[0] == 600 && mono[1] == 600 && mono[2] == 600);
+    voice_test_fail_start(false);
+}
+
+static void test_voice_runtime_fallback_reads_raw(void)
+{
+    const audio_capture_frame_t input[] = {{{300, 0}}, {{300, 0}}, {{300, 0}}};
+    int16_t mono[3];
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 9100000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 9100001);
+    audio_capture_set_muted(false);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE);
+    voice_test_fail_runtime();
+    voice_poll();
+    assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_RAW);
+    submit_current(input, 3);
+    assert(audio_capture_read_mono(mono, 3, 9100002) == 3);
+    assert(mono[0] == 600 && mono[1] == 600 && mono[2] == 600);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+}
+
+static void test_voice_usb_reselect_drops_leftovers(void)
+{
+    const audio_capture_frame_t first[] = {{{300, 0}}, {{300, 0}}, {{300, 0}}};
+    const audio_capture_frame_t next[] = {{{30, 0}}, {{30, 0}}, {{30, 0}}};
+    int16_t mono[3];
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 9200000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 9200001);
+    audio_capture_set_muted(false);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    submit_current(first, 3);
+    // One USB sample cannot finish a 3-frame Voice window, so the slot-0 sample stays pending.
+    assert(audio_capture_read_mono(mono, 1, 9200002) == 0);
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_DESELECTED, 9200003);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 9200004);
+    submit_current(next, 3);
+    assert(audio_capture_read_mono(mono, 3, 9200005) == 3);
+    assert(mono[0] == 120 && mono[1] == 120 && mono[2] == 120);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+}
+
+static void test_voice_mute_drops_leftovers(void)
+{
+    const audio_capture_frame_t first[] = {{{300, 0}}, {{300, 0}}, {{300, 0}}};
+    const audio_capture_frame_t next[] = {{{30, 0}}, {{30, 0}}, {{30, 0}}};
+    int16_t mono[3];
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 9300000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 9300001);
+    audio_capture_set_muted(false);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    submit_current(first, 3);
+    assert(audio_capture_read_mono(mono, 1, 9300002) == 0);
+    assert(audio_capture_set_muted(true));
+    assert(audio_capture_set_muted(false));
+    submit_current(next, 3);
+    assert(audio_capture_read_mono(mono, 3, 9300003) == 3);
+    assert(mono[0] == 120 && mono[1] == 120 && mono[2] == 120);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+}
+
+static void test_voice_usb_underrun_counts_zero_fill(void)
+{
+    int16_t mono[3];
+    const unsigned underruns = audio_capture_stats().underrun_frames;
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 9400000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 9400001);
+    audio_capture_set_muted(false);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    assert(audio_capture_read_mono(mono, 3, 9400002) == 0);
+    assert(mono[0] == 0 && mono[1] == 0 && mono[2] == 0);
+    assert(audio_capture_stats().underrun_frames == underruns + 3);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+}
+
+static void test_raw_read_does_not_count_usb_underrun(void)
+{
+    audio_capture_frame_t outgoing[2];
+    const unsigned underruns = audio_capture_stats().underrun_frames;
+
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+    assert(audio_capture_read(outgoing, 2) == 0);
+    assert(audio_capture_stats().underrun_frames == underruns);
 }
 
 static void test_stereo_raw_slots(void)

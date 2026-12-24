@@ -18,6 +18,7 @@
 #include "settings.h"
 #include "settings_store.h"
 #include "tusb.h"
+#include "voice.h"
 #include "usb/usb_host.h"
 
 static const char *TAG = "voxorb_ui";
@@ -42,6 +43,7 @@ static lv_obj_t *s_meter;
 static lv_obj_t *s_battery_fill;
 static lv_obj_t *s_battery_slash;
 static lv_obj_t *s_battery_bolt;
+static lv_obj_t *s_audio_mode;
 static lv_obj_t *s_battery_numbers[sizeof(battery_text_offsets) / sizeof(battery_text_offsets[0])];
 static lv_obj_t *s_no_host;
 static screen_policy_t s_policy;
@@ -134,6 +136,8 @@ static void update_screen(void)
     update_mic(meter.muted, view.streaming);
     update_meter(view);
     update_battery();
+    lv_label_set_text_static(s_audio_mode,
+                             audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE ? "Voice" : "Raw");
 }
 
 static void light_first_frame(lv_event_t *event)
@@ -159,6 +163,7 @@ static void refresh_screen(lv_timer_t *timer)
     if (battery_power_key_pressed()) {
         toggle_settings();
     }
+    voice_poll();
     update_screen();
 }
 
@@ -185,7 +190,8 @@ bool ui_debug_get_state(ui_debug_state_t *state)
         .boot_muted = settings_store_boot_muted(),
         .rotation = settings_store_rotation(),
     };
-    settings_store_read_saved(&state->saved_boot_muted, &state->saved_rotation);
+    settings_store_read_saved(&state->saved_boot_muted, &state->saved_rotation, &state->saved_voice_mode);
+    state->voice_mode = audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE;
     if (s_main_screen) {
         if (s_rendered_screen == SCREEN_SETTINGS) {
             state->active_screen = "settings";
@@ -411,6 +417,13 @@ static void create_battery(lv_obj_t *screen)
     lv_obj_set_style_text_color(s_battery_bolt, lv_color_hex(COLOR_STREAMING), 0);
     lv_obj_set_style_text_font(s_battery_bolt, &lv_font_montserrat_28, 0);
     lv_obj_align(s_battery_bolt, LV_ALIGN_CENTER, 47, -153);
+
+    s_audio_mode = lv_label_create(screen);
+    lv_obj_set_clickable(s_audio_mode, false);
+    lv_label_set_text_static(s_audio_mode, "Raw");
+    lv_obj_set_style_text_color(s_audio_mode, gray, 0);
+    lv_obj_set_style_text_font(s_audio_mode, &lv_font_montserrat_18, 0);
+    lv_obj_align(s_audio_mode, LV_ALIGN_CENTER, -78, -153);
 }
 
 void ui_start(void)
