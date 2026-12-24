@@ -130,6 +130,7 @@ Board C49E7E10B5F0, Waveshare ESP32-S3-Touch-AMOLED-1.75C rev1.1. Replay firmwar
 | Voxtype | pending; `voxtype` is not installed on the evaluation host |
 | Gain control | AGC raises level and does not flatten 20–60 cm speech; 0 clipped samples |
 | Live-voice | normal mono firmware `0.4.3-3-g96a3f26`; unmuted 10 s take `live-voice-mono.wav`: 480,000 frames, 48 kHz mono, RMS 562.1, peak 6992, 0 clipped; capture reported +960 underrun and +960 overrun frames |
+| Normal builds | Dev and release stay 48 kHz mono. Stereo USB, ESP-SR, and replay exist only in the diagnostic build |
 | Recommendation for #11 | Do not treat ESP-SR as a proven intelligibility upgrade. Keep Raw as the current 48 kHz mono mix. If Voice is added, start with single-slot WebRTC NS on PCM slot 0, AGC off. Dual-slot SE stays unused while mapping is inconclusive |
 
 ### Mapping retry
@@ -201,6 +202,6 @@ Speech-only take 1 used `clip-001`–`009`, `clip-055`–`063`, and `clip-109`�
 | `mm-se` | 27/27 | ok, static | ok, static | annoying, static, far |
 | `mm-se-agc` | 27/27 | ok, static | ok, static | okish, static, far |
 
-Speech-only words also tied. Current mono was the only candidate rated annoying at every speech-only distance. `s0-ns` and `s0-ns-agc` drew no static comments. At 60 cm several processed clips sounded far. NS did not drop speech-only words versus mono on this pass.
+Speech-only words also tied. Current mono was the only candidate rated annoying at every speech-only distance, and it had static at 20, 40, and 60 cm. `s0-ns` and `s0-ns-agc` drew no static comments. At 60 cm several processed clips sounded far. NS did not drop speech-only words versus mono on this pass. Dictation is usually done without keyboard, so the speech-only static result matters more than keyboard drowning.
 
-Recommendation for #11: keep Raw as today’s mono firmware. Do not ship ESP-SR as a proven word-accuracy win. If a Voice mode is added anyway, use single-slot WebRTC NS on PCM slot 0 with AGC off, and leave dual-slot SE out until mapping is confirmed. Voxtype is still unrun.
+Recommendation for #11: keep Raw as today’s mono firmware. Do not ship ESP-SR as a proven word-accuracy win. If a Voice mode is added anyway, use single-slot WebRTC NS on PCM slot 0 with AGC off, and leave dual-slot SE out until mapping is confirmed. Voxtype is still unrun. Findings are also on [issue #10](https://github.com/ajauniskis/voxorb/issues/10#issuecomment-8013625289).
