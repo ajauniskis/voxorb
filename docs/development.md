@@ -106,14 +106,13 @@ Standard development and release firmware expose master capture volume in the US
 
 The consumer can read whole frames without blocking. The buffer holds 2,048 frames (about 43 ms) and retains queued frames when new frames arrive at capacity. In Raw, the USB microphone callback reads these stereo frames, averages each pair into one signed 16-bit mono sample, and supplies silence for frames that are not yet available. In Voice, a processing task consumes the stereo frames and the USB callback reads the processed 48 kHz mono output. The counters measure USB microphone frames dropped on write or Voice queue overflow, and frames zero-filled on the USB pull. Both counters are logged every 10 seconds during recording. Development CDC state also reports Voice `latency_us`, heap, PSRAM, and CPU busy percent.
 
-Run the host capture-boundary test from the repo root.
+Run the native host tests from the repo root.
 
 ```bash
-cc -std=c11 -Wall -Wextra -Werror -I tests/host -I main \
-  main/audio_capture.c main/voice.c tests/audio_capture_test.c \
-  -o /tmp/voxorb-capture-test
-/tmp/voxorb-capture-test
+uv run --locked voxorb test
 ```
+
+Run the QEMU smoke test first to prepare the patched USB components used by the native feature-unit checks.
 
 ## USB microphone
 
