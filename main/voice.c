@@ -84,7 +84,7 @@ size_t voice_render_mono(const audio_capture_frame_t *frames, size_t frames_copi
     size_t real = 0;
     while (produced < count) {
         if (ready_pos < ready_count) {
-            samples[produced++] = saturate((int32_t)ready[ready_pos++] * 4);
+            samples[produced++] = ready[ready_pos++];
             ++real;
             continue;
         }
@@ -184,7 +184,7 @@ static unsigned emit_upsampled_locked(int16_t sample)
     last_16k = sample;
     have_last_16k = true;
     for (unsigned i = 0; i < 3; ++i) {
-        dropped += output_push_locked(saturate((int32_t)frames[i] * 4));
+        dropped += output_push_locked(frames[i]);
     }
     return dropped;
 }

@@ -20,11 +20,6 @@ if(NOT header_text MATCHES "uac_get_mute_cb_t get_mute_cb")
 endif()
 file(WRITE "${header}" "${header_text}")
 
-set(old ".bCur = s_uac_device->mute[request->bChannelNumber]")
-set(new ".bCur = s_uac_device->user_cfg.get_mute_cb ?\n                s_uac_device->user_cfg.get_mute_cb(s_uac_device->user_cfg.cb_ctx) :\n                s_uac_device->mute[request->bChannelNumber]")
-if(NOT source_text MATCHES "user_cfg.get_mute_cb")
-    string(REPLACE "${old}" "${new}" source_text "${source_text}")
-endif()
 set(old "s_uac_device->user_cfg.set_mute_cb = config->set_mute_cb;")
 set(new "${old}\n    s_uac_device->user_cfg.get_mute_cb = config->get_mute_cb;")
 if(NOT source_text MATCHES "user_cfg.get_mute_cb = config->get_mute_cb")
@@ -69,23 +64,59 @@ if(NOT source_text MATCHES "extern void voxorb_usb_mic_interface_changed" OR
    NOT source_text MATCHES "voxorb_usb_mic_interface_changed\\(true\\)")
     message(FATAL_ERROR "Unsupported usb_device_uac microphone interface callbacks")
 endif()
-# Mic-only builds reuse the speaker feature-unit handlers, whose mute/volume arrays
-# are sized for zero speaker channels. Advertise and serve master mute only.
-set(old "static bool tud_audio_feature_unit_get_request(uint8_t rhport, audio_control_request_t const *request)\n{\n    TU_ASSERT(request->bEntityID == UAC2_ENTITY_SPK_FEATURE_UNIT);")
-set(new "${old}\n    TU_VERIFY(request->bChannelNumber == 0);\n    TU_VERIFY(request->bControlSelector == AUDIO_FU_CTRL_MUTE);")
-if(NOT source_text MATCHES "TU_VERIFY\\(request->bChannelNumber == 0\\);")
-    string(REPLACE "${old}" "${new}" source_text "${source_text}")
+# Replace the vendor volume path, which uses its own setting and speaker-sized arrays.
+set(feature_get [=[
+#include "mic_volume.h"
+
+_Static_assert(UAC2_ENTITY_SPK_FEATURE_UNIT == VOXORB_MIC_FEATURE_UNIT,
+               "Microphone feature-unit ID must agree with the control handlers");
+_Static_assert(AUDIO_FU_CTRL_VOLUME == VOXORB_MIC_VOLUME_SELECTOR,
+               "Volume selector must agree with the control handlers");
+
+static bool tud_audio_feature_unit_get_request(uint8_t rhport, audio_control_request_t const *request)
+{
+    const tusb_control_request_t *setup = (const tusb_control_request_t *)request;
+    if (request->bControlSelector == AUDIO_FU_CTRL_VOLUME) {
+        uint8_t response[8];
+        const size_t size = mic_volume_get((const uint8_t *)setup, response);
+        return size && tud_audio_buffer_and_schedule_control_xfer(rhport, setup, response, size);
+    }
+    TU_VERIFY(request->bmRequestType == 0xa1 && request->bInterface == VOXORB_AUDIO_CONTROL_INTERFACE &&
+              request->bEntityID == UAC2_ENTITY_SPK_FEATURE_UNIT && request->bChannelNumber == 0 &&
+              request->bControlSelector == AUDIO_FU_CTRL_MUTE && request->bRequest == AUDIO_CS_REQ_CUR);
+    audio_control_cur_1_t mute = {
+        .bCur = s_uac_device->user_cfg.get_mute_cb(s_uac_device->user_cfg.cb_ctx),
+    };
+    return tud_audio_buffer_and_schedule_control_xfer(rhport, setup, &mute, sizeof(mute));
+}
+
+static bool tud_audio_feature_unit_set_request(uint8_t rhport, audio_control_request_t const *request, uint8_t const *buf)
+{
+    (void)rhport;
+    if (request->bControlSelector == AUDIO_FU_CTRL_VOLUME) {
+        return mic_volume_set((const uint8_t *)request, buf);
+    }
+    TU_VERIFY(request->bmRequestType == 0x21 && request->bInterface == VOXORB_AUDIO_CONTROL_INTERFACE &&
+              request->bEntityID == UAC2_ENTITY_SPK_FEATURE_UNIT && request->bChannelNumber == 0 &&
+              request->bControlSelector == AUDIO_FU_CTRL_MUTE && request->bRequest == AUDIO_CS_REQ_CUR &&
+              request->wLength == sizeof(audio_control_cur_1_t) && buf && buf[0] <= 1);
+    s_uac_device->user_cfg.set_mute_cb(buf[0], s_uac_device->user_cfg.cb_ctx);
+    return true;
+}
+
+]=])
+if(source_text MATCHES "mic_volume_get")
+    string(FIND "${source_text}" "#include \"mic_volume.h\"" feature_start)
+else()
+    string(FIND "${source_text}" "static bool tud_audio_feature_unit_get_request(" feature_start)
 endif()
-set(old "static bool tud_audio_feature_unit_set_request(uint8_t rhport, audio_control_request_t const *request, uint8_t const *buf)\n{\n    (void)rhport;\n\n    TU_ASSERT(request->bEntityID == UAC2_ENTITY_SPK_FEATURE_UNIT);\n    TU_VERIFY(request->bRequest == AUDIO_CS_REQ_CUR);")
-set(new "${old}\n    TU_VERIFY(request->bChannelNumber == 0);\n    TU_VERIFY(request->bControlSelector == AUDIO_FU_CTRL_MUTE);")
-if(NOT source_text MATCHES "TU_VERIFY\\(request->bRequest == AUDIO_CS_REQ_CUR\\);\n    TU_VERIFY\\(request->bChannelNumber == 0\\);")
-    string(REPLACE "${old}" "${new}" source_text "${source_text}")
-endif()
-string(FIND "${source_text}" "TU_VERIFY(request->bChannelNumber == 0);" channel_guard_pos)
-string(FIND "${source_text}" "TU_VERIFY(request->bControlSelector == AUDIO_FU_CTRL_MUTE);" mute_guard_pos)
-if(channel_guard_pos LESS 0 OR mute_guard_pos LESS 0)
+string(FIND "${source_text}" "// Application Callback API Implementations" callback_start)
+if(feature_start LESS 0 OR callback_start LESS feature_start)
     message(FATAL_ERROR "Unsupported usb_device_uac feature unit handlers")
 endif()
+string(SUBSTRING "${source_text}" 0 ${feature_start} source_prefix)
+string(SUBSTRING "${source_text}" ${callback_start} -1 source_suffix)
+set(source_text "${source_prefix}${feature_get}${source_suffix}")
 file(WRITE "${source}" "${source_text}")
 
 set(descriptors "${UAC_COMPONENT_DIR}/tusb_uac/uac_descriptors.h")
@@ -137,11 +168,13 @@ file(WRITE "${descriptors}" "${descriptor_text}")
 set(uac_config "${UAC_COMPONENT_DIR}/tusb_uac/uac_config.h")
 file(READ "${uac_config}" uac_config_text)
 set(old "#if MIC_CHANNEL_NUM == 1\n#define MIC_CTRL      IN_CTRL_CH_VALUE, IN_CTRL_CH_VALUE\n#elif MIC_CHANNEL_NUM == 2\n#define MIC_CTRL      IN_CTRL_CH_VALUE, IN_CTRL_CH_VALUE, IN_CTRL_CH_VALUE")
-set(new "#if MIC_CHANNEL_NUM == 1\n#define MIC_CTRL      U32_TO_U8S_LE(AUDIO_CTRL_RW << AUDIO_FEATURE_UNIT_CTRL_MUTE_POS), U32_TO_U8S_LE(AUDIO_CTRL_NONE)\n#elif MIC_CHANNEL_NUM == 2\n#define MIC_CTRL      U32_TO_U8S_LE(AUDIO_CTRL_RW << AUDIO_FEATURE_UNIT_CTRL_MUTE_POS), U32_TO_U8S_LE(AUDIO_CTRL_NONE), U32_TO_U8S_LE(AUDIO_CTRL_NONE)")
-if(NOT uac_config_text MATCHES "MIC_CHANNEL_NUM == 2\\n#define MIC_CTRL      U32_TO_U8S_LE\\(AUDIO_CTRL_RW << AUDIO_FEATURE_UNIT_CTRL_MUTE_POS\\)")
-    string(REPLACE "${old}" "${new}" uac_config_text "${uac_config_text}")
-endif()
-string(FIND "${uac_config_text}" "#define MIC_CTRL      U32_TO_U8S_LE(AUDIO_CTRL_RW << AUDIO_FEATURE_UNIT_CTRL_MUTE_POS), U32_TO_U8S_LE(AUDIO_CTRL_NONE)" mic_ctrl_pos)
+set(new "#if MIC_CHANNEL_NUM == 1\n#define MIC_CTRL      U32_TO_U8S_LE((AUDIO_CTRL_RW << AUDIO_FEATURE_UNIT_CTRL_MUTE_POS) | (AUDIO_CTRL_RW << AUDIO_FEATURE_UNIT_CTRL_VOLUME_POS)), U32_TO_U8S_LE(AUDIO_CTRL_NONE)\n#elif MIC_CHANNEL_NUM == 2\n#define MIC_CTRL      U32_TO_U8S_LE(AUDIO_CTRL_RW << AUDIO_FEATURE_UNIT_CTRL_MUTE_POS), U32_TO_U8S_LE(AUDIO_CTRL_NONE), U32_TO_U8S_LE(AUDIO_CTRL_NONE)")
+string(REPLACE "${old}" "${new}" uac_config_text "${uac_config_text}")
+# Upgrade component trees configured before master volume support.
+string(REPLACE "#if MIC_CHANNEL_NUM == 1\n#define MIC_CTRL      U32_TO_U8S_LE(AUDIO_CTRL_RW << AUDIO_FEATURE_UNIT_CTRL_MUTE_POS),"
+               "#if MIC_CHANNEL_NUM == 1\n#define MIC_CTRL      U32_TO_U8S_LE((AUDIO_CTRL_RW << AUDIO_FEATURE_UNIT_CTRL_MUTE_POS) | (AUDIO_CTRL_RW << AUDIO_FEATURE_UNIT_CTRL_VOLUME_POS)),"
+               uac_config_text "${uac_config_text}")
+string(FIND "${uac_config_text}" "#define MIC_CTRL      U32_TO_U8S_LE((AUDIO_CTRL_RW << AUDIO_FEATURE_UNIT_CTRL_MUTE_POS) | (AUDIO_CTRL_RW << AUDIO_FEATURE_UNIT_CTRL_VOLUME_POS)), U32_TO_U8S_LE(AUDIO_CTRL_NONE)" mic_ctrl_pos)
 string(FIND "${uac_config_text}" "#define MIC_CTRL      U32_TO_U8S_LE(AUDIO_CTRL_RW << AUDIO_FEATURE_UNIT_CTRL_MUTE_POS), U32_TO_U8S_LE(AUDIO_CTRL_NONE), U32_TO_U8S_LE(AUDIO_CTRL_NONE)" stereo_ctrl_pos)
 if(mic_ctrl_pos LESS 0 OR stereo_ctrl_pos LESS 0)
     message(FATAL_ERROR "Unsupported usb_device_uac microphone feature controls")
@@ -156,3 +189,22 @@ else()
     string(REPLACE "AUDIO_CHANNEL_CONFIG_FRONT_LEFT | AUDIO_CHANNEL_CONFIG_FRONT_RIGHT" "AUDIO_CHANNEL_CONFIG_FRONT_CENTER" descriptor_text "${descriptor_text}")
 endif()
 file(WRITE "${descriptors}" "${descriptor_text}")
+
+# TinyUSB calls the audio completion callback even after a short OUT packet.
+# Seed the feature unit's payload so missing mute or volume bytes are invalid.
+set(audio_device "${TUSB_COMPONENT_DIR}/src/class/audio/audio_device.c")
+file(READ "${audio_device}" tinyusb_text)
+set(old [=[    TU_VERIFY(tud_control_xfer(rhport, p_request, _audiod_fct[func_id].ctrl_buf, _audiod_fct[func_id].ctrl_buf_sz));]=])
+set(new [=[    const uint16_t voxorb_feature_unit = (VOXORB_MIC_FEATURE_UNIT << 8) | VOXORB_AUDIO_CONTROL_INTERFACE;
+    if (p_request->bmRequestType == 0x21 && p_request->wIndex == voxorb_feature_unit) {
+      memset(_audiod_fct[func_id].ctrl_buf, 0x7f, _audiod_fct[func_id].ctrl_buf_sz);
+    }
+
+    TU_VERIFY(tud_control_xfer(rhport, p_request, _audiod_fct[func_id].ctrl_buf, _audiod_fct[func_id].ctrl_buf_sz));]=])
+if(NOT tinyusb_text MATCHES "voxorb_feature_unit")
+    string(REPLACE "${old}" "${new}" tinyusb_text "${tinyusb_text}")
+endif()
+if(NOT tinyusb_text MATCHES "voxorb_feature_unit")
+    message(FATAL_ERROR "Unsupported TinyUSB audio control receive path")
+endif()
+file(WRITE "${audio_device}" "${tinyusb_text}")

@@ -19,6 +19,8 @@ extern "C" {
 #endif
 #include "tusb_config_uac.h" // From usb_device_uac: audio class settings and descriptor macros.
 
+#include "mic_volume.h"
+
 #define CFG_TUSB_RHPORT0_MODE OPT_MODE_DEVICE | OPT_MODE_FULL_SPEED
 
 #ifndef CFG_TUSB_MCU
