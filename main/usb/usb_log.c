@@ -125,6 +125,11 @@ static bool add_display_state(cJSON *root)
     const bool readable = ui_debug_get_state(&state);
     const int rotation = state.rotation < 0 ? -1 : state.rotation * 90;
     const int saved_rotation = state.saved_rotation < 0 ? -1 : (state.saved_rotation & 3) * 90;
+    const char *options = "{\"boot_muted\":[false,true],\"rotation_degrees\":[0,90,180,270]"
+#if !CONFIG_VOXORB_DIAGNOSTIC_STEREO
+                          ",\"mode\":[\"raw\",\"voice\"]"
+#endif
+                          "}";
     return cJSON_AddRawToObject(ui, "screens", "[\"microphone\",\"settings\",\"no_host\",\"blank\"]") &&
            (state.active_screen ? cJSON_AddStringToObject(ui, "active_screen", state.active_screen)
                                 : cJSON_AddNullToObject(ui, "active_screen")) &&
@@ -137,13 +142,16 @@ static bool add_display_state(cJSON *root)
                            : cJSON_AddNullToObject(ui, "battery_label")) &&
            add_optional_bool(ui, "battery_absent_icon", state.mic_mode ? state.battery_absent : -1) &&
            add_optional_bool(ui, "battery_charging_icon", state.mic_mode ? state.battery_charging : -1) &&
-           cJSON_AddRawToObject(settings, "options",
-                                "{\"boot_muted\":[false,true],\"rotation_degrees\":[0,90,180,270],\"mode\":[\"raw\",\"voice\"]}") &&
+           cJSON_AddRawToObject(settings, "options", options) &&
            add_optional_bool(current, "boot_muted", state.boot_muted) &&
            add_optional_number(current, "rotation_degrees", rotation) &&
+#if CONFIG_VOXORB_DIAGNOSTIC_STEREO
+           cJSON_AddNullToObject(current, "mode") &&
+#else
            (state.voice_mode < 0 ? cJSON_AddNullToObject(current, "mode")
                                  : cJSON_AddStringToObject(current, "mode",
                                                            state.voice_mode ? "voice" : "raw")) &&
+#endif
            add_optional_bool(saved, "boot_muted", state.saved_boot_muted) &&
            add_optional_number(saved, "rotation_degrees", saved_rotation) &&
            (state.saved_voice_mode < 0 ? cJSON_AddNullToObject(saved, "mode")

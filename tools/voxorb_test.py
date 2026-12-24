@@ -52,8 +52,6 @@ def test_generated_uac(directory):
     seed_end = audio_driver.index("    TU_VERIFY(tud_control_xfer", seed_start)
     (directory / "generated_uac_out.h").write_text(audio_driver[seed_start:seed_end])
 
-    (directory / "sdkconfig.h").write_text("")
-
     for channels in (1, 2):
         print(f"Running generated UAC test ({channels} channels)", flush=True)
         binary = directory / f"uac-{channels}"
@@ -72,16 +70,21 @@ def test_generated_uac(directory):
 def main():
     try:
         with tempfile.TemporaryDirectory(prefix="voxorb-host-tests-") as directory:
+            (Path(directory) / "sdkconfig.h").write_text("")
             for name, sources in C_TESTS.items():
-                print(f"Running C test {name}", flush=True)
-                binary = Path(directory) / name
-                subprocess.run(
-                    ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                     "-I", "tests/host", "-I", "main", "-I", "main/usb",
-                     *sources, f"tests/{name}_test.c", "-o", str(binary)],
-                    cwd=ROOT, check=True,
-                )
-                subprocess.run([binary], check=True)
+                variants = [(name, [])]
+                if name == "settings":
+                    variants.append(("settings-diag", ["-DCONFIG_VOXORB_DIAGNOSTIC_STEREO=1"]))
+                for variant, flags in variants:
+                    print(f"Running C test {variant}", flush=True)
+                    binary = Path(directory) / variant
+                    subprocess.run(
+                        ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                         "-I", "tests/host", "-I", "main", "-I", "main/usb", "-I", directory,
+                         *flags, *sources, f"tests/{name}_test.c", "-o", str(binary)],
+                        cwd=ROOT, check=True,
+                    )
+                    subprocess.run([binary], check=True)
             test_generated_uac(Path(directory))
 
         subprocess.run(
