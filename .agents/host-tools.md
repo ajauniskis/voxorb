@@ -15,7 +15,9 @@ uv run --locked voxorb capture baseline > baseline.json
 uv run --locked voxorb capture candidate --baseline-report baseline.json > candidate.json
 uv run --locked voxorb update list
 uv run --locked voxorb build dev
+uv run --locked voxorb build diag
 uv run --locked voxorb build release
+uv run --locked voxorb eval --help
 uv run --locked voxorb build package "$version" --signing-key "$VOXORB_SIGNING_KEY"
 ```
 

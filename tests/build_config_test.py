@@ -21,6 +21,17 @@ class BuildConfigTest(unittest.TestCase):
                 self.check({**config, key: False}, "dev")
         with self.assertRaisesRegex(ValueError, "SECURE_SIGNED_ON_UPDATE"):
             self.check({**config, "SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT": True}, "dev")
+        with self.assertRaisesRegex(ValueError, "VOXORB_DIAGNOSTIC_STEREO"):
+            self.check({**config, "VOXORB_DIAGNOSTIC_STEREO": True}, "dev")
+
+    def test_diag_requires_stereo_cdc_and_unsigned_updates(self):
+        config = {"BOOTLOADER_APP_ROLLBACK_ENABLE": True, "VOXORB_USB_CDC_LOG": True,
+                  "VOXORB_DIAGNOSTIC_STEREO": True, "UAC_MIC_CHANNEL_NUM": 2}
+        self.check(config, "diag")
+        with self.assertRaisesRegex(ValueError, "VOXORB_DIAGNOSTIC_STEREO"):
+            self.check({**config, "VOXORB_DIAGNOSTIC_STEREO": False}, "diag")
+        with self.assertRaisesRegex(ValueError, "UAC_MIC_CHANNEL_NUM"):
+            self.check({**config, "UAC_MIC_CHANNEL_NUM": 1}, "diag")
 
     def test_release_requires_signed_updates_and_rollback(self):
         config = {"BOOTLOADER_APP_ROLLBACK_ENABLE": True, "SECURE_SIGNED_APPS_NO_SECURE_BOOT": True,

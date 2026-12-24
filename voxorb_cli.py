@@ -22,7 +22,8 @@ COMMANDS = {
     "test": "Run the native C and Python host tests",
     "qemu": "Build and smoke-test firmware startup in QEMU",
     "update": "List USB updaters or upload an app image",
-    "build": "Build development or release firmware, or package a signed release",
+    "build": "Build development, diagnostic, or release firmware, or package a signed release",
+    "eval": "Record, derive, replay, and score the raw-audio evaluation corpus",
 }
 
 
@@ -85,6 +86,7 @@ def build(args):
     parser = argparse.ArgumentParser(prog="voxorb build", description=COMMANDS["build"])
     commands = parser.add_subparsers(dest="target", required=True)
     commands.add_parser("dev", help="Build development firmware with CDC logs")
+    commands.add_parser("diag", help="Build development firmware with raw stereo USB capture")
     commands.add_parser("release", help="Build the shipped firmware configuration")
     package = commands.add_parser("package", help="Build and sign release artifacts")
     package.add_argument("version", help="Stable version, e.g. 0.2.0")
@@ -93,13 +95,17 @@ def build(args):
     if options.target == "dev":
         command = ["idf.py", "-B", "build-dev", "-D", "SDKCONFIG=sdkconfig.dev",
                    "-D", "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.dev.defaults", "build"]
+    elif options.target == "diag":
+        command = ["idf.py", "-B", "build-diag", "-D", "SDKCONFIG=sdkconfig.diag",
+                   "-D", "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.dev.defaults;sdkconfig.diag.defaults",
+                   "build"]
     elif options.target == "release":
         command = ["idf.py", "build"]
     else:
         command = ["python", "tools/package_release.py", options.version, str(Path(options.signing_key).resolve())]
     result = run_idf(command)
     if result == 0 and options.target != "package":
-        directory = "build-dev" if options.target == "dev" else "build"
+        directory = {"dev": "build-dev", "diag": "build-diag"}.get(options.target, "build")
         check_build_config(ROOT / directory / "config/sdkconfig.json", options.target)
     return result
 
@@ -146,6 +152,15 @@ def main(argv=None):
         if command == "update":
             if rest in (["--help"], ["-h"]):
                 return tool_help(command)
+            return run_tool(command, rest)
+        if command == "eval":
+            if rest in (["--help"], ["-h"]) or not rest:
+                return tool_help(command) if rest else run_tool(command, ["--help"])
+            if rest[0] in ("record", "replay"):
+                port_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+                port_parser.add_argument("--port")
+                options, remaining = port_parser.parse_known_args(rest)
+                return run_tool(command, [*remaining, "--port", resolve_port(options.port)])
             return run_tool(command, rest)
         # Consume the optional port here and pass the remaining arguments to the tool.
         port_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
