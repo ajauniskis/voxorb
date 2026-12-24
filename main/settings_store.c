@@ -84,7 +84,12 @@ void settings_store_init(void)
     s_boot_muted = boot_muted > 0;
     s_voice_mode = voice_mode > 0;
     s_rotation = rotation < 0 ? 0 : rotation & 3;
+}
+
+void settings_store_apply_audio_mode(void)
+{
 #if !CONFIG_VOXORB_DIAGNOSTIC_STEREO
+    // Voice starts ESP-SR. Do that after USB is up so a failed start cannot keep the board from enumerating.
     audio_capture_set_mode(s_voice_mode ? AUDIO_CAPTURE_MODE_VOICE : AUDIO_CAPTURE_MODE_RAW);
 #endif
 }

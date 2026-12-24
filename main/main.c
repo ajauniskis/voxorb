@@ -151,6 +151,7 @@ void app_main(void)
         usb_update_startup_complete();
     }
     ui_start();
+    settings_store_apply_audio_mode();
 #if CONFIG_VOXORB_USB_CDC_LOG
     usb_debug_start(microphone_ready);
 #endif

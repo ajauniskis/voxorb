@@ -25,6 +25,8 @@ static inline settings_touch_flags_t settings_touch_flags(uint8_t quarter_turns)
 
 // Loads saved settings from NVS. Call before the UI or the microphone starts.
 void settings_store_init(void);
+// Applies the saved Raw/Voice Mode. Call after USB starts so Voice init cannot block enumeration.
+void settings_store_apply_audio_mode(void);
 bool settings_store_boot_muted(void);
 void settings_store_set_boot_muted(bool muted);
 bool settings_store_voice_mode(void);
