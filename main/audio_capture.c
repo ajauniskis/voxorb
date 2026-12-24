@@ -1,4 +1,5 @@
 #include "audio_capture_input.h"
+#include "voice.h"
 
 #include <stdatomic.h>
 #include <string.h>
@@ -23,6 +24,7 @@ static atomic_uint underrun_frames;
 static atomic_uint overrun_frames;
 static atomic_uint read_failures;
 static atomic_bool muted;
+static atomic_int mode;
 static unsigned input_generation;
 static bool usb_host_awake;
 static bool usb_interface_selected;
@@ -33,6 +35,8 @@ static unsigned peak_window;
 static unsigned completed_peak;
 static unsigned completed_windows;
 static unsigned peak_generation;
+
+static void discard_queued_audio(void);
 
 #ifdef ESP_PLATFORM
 // The USB task can preempt capture and UI on the same core.
@@ -62,6 +66,35 @@ static void capture_lock_release(void)
 bool audio_capture_is_muted(void)
 {
     return atomic_load_explicit(&muted, memory_order_acquire);
+}
+
+audio_capture_mode_t audio_capture_mode(void)
+{
+    return atomic_load_explicit(&mode, memory_order_acquire) == AUDIO_CAPTURE_MODE_VOICE &&
+                   voice_is_running()
+               ? AUDIO_CAPTURE_MODE_VOICE
+               : AUDIO_CAPTURE_MODE_RAW;
+}
+
+bool audio_capture_set_mode(audio_capture_mode_t requested)
+{
+    capture_lock_acquire();
+    if (requested == AUDIO_CAPTURE_MODE_VOICE) {
+        if (!voice_is_running() && !voice_start()) {
+            atomic_store_explicit(&mode, AUDIO_CAPTURE_MODE_RAW, memory_order_release);
+            capture_lock_release();
+            return false;
+        }
+        atomic_store_explicit(&mode, AUDIO_CAPTURE_MODE_VOICE, memory_order_release);
+        discard_queued_audio();
+        capture_lock_release();
+        return true;
+    }
+    voice_stop();
+    atomic_store_explicit(&mode, AUDIO_CAPTURE_MODE_RAW, memory_order_release);
+    discard_queued_audio();
+    capture_lock_release();
+    return true;
 }
 
 static void reset_meter(void)
@@ -144,6 +177,7 @@ static bool set_muted(bool value, bool discard_pending)
         reset_meter();
         atomic_store_explicit(&muted, value, memory_order_release);
         discard_queued_audio();
+        voice_reset();
     }
     capture_lock_release();
     return changed;
@@ -262,6 +296,18 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
         return 0;
     }
     size_t copied = 0;
+    if (audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE) {
+        audio_capture_frame_t frames[AUDIO_CAPTURE_CAPACITY];
+        copied = audio_capture_read_unlocked(frames, count);
+        voice_render_mono(frames, copied, count, samples);
+        if (current_pull) {
+            for (size_t i = 0; i < count; ++i) {
+                note_meter_sample(samples[i]);
+            }
+        }
+        capture_lock_release();
+        return copied;
+    }
     for (size_t i = 0; i < count; ++i) {
         audio_capture_frame_t frame;
         if (audio_capture_read_unlocked(&frame, 1) == 1) {

@@ -1,6 +1,7 @@
 #include <assert.h>
 
 #include "audio_capture_input.h"
+#include "voice.h"
 
 static void submit_current(const audio_capture_frame_t *frames, size_t count)
 {
@@ -105,6 +106,9 @@ static void test_mono_partial_underrun(void)
 }
 
 static void test_stereo_raw_slots(void);
+static void test_voice_mono_from_slot0(void);
+static void test_voice_mute_zeros(void);
+static void test_voice_failure_falls_back_to_raw(void);
 static void test_in_flight_codec_reads(void)
 {
     const audio_capture_frame_t stale = {{100, 100}};
@@ -187,6 +191,62 @@ int main(void)
     test_mono_partial_underrun();
     test_in_flight_codec_reads();
     test_stereo_raw_slots();
+    test_voice_mono_from_slot0();
+    test_voice_mute_zeros();
+    test_voice_failure_falls_back_to_raw();
+}
+
+// Host NS is an identity stub. Constant slot 0 = 300, slot 1 = 0:
+// Raw would mix to 600; Voice keeps slot 0, 3-frame averages, upsamples, then 4× boosts to 1200.
+static void test_voice_mono_from_slot0(void)
+{
+    const audio_capture_frame_t input[] = {{{300, 0}}, {{300, 0}}, {{300, 0}}};
+    int16_t mono[3];
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 7000000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 7000001);
+    audio_capture_set_muted(false);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE);
+    submit_current(input, 3);
+    assert(audio_capture_read_mono(mono, 3, 7000002) == 3);
+    assert(mono[0] == 1200 && mono[1] == 1200 && mono[2] == 1200);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+}
+
+static void test_voice_mute_zeros(void)
+{
+    const audio_capture_frame_t input[] = {{{300, 0}}, {{300, 0}}, {{300, 0}}};
+    int16_t mono[3];
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 8000000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 8000001);
+    audio_capture_set_muted(false);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    submit_current(input, 3);
+    assert(audio_capture_set_muted(true));
+    assert(audio_capture_read_mono(mono, 3, 8000002) == 0);
+    assert(mono[0] == 0 && mono[1] == 0 && mono[2] == 0);
+    assert(audio_capture_set_muted(false));
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+}
+
+static void test_voice_failure_falls_back_to_raw(void)
+{
+    const audio_capture_frame_t input[] = {{{300, 0}}, {{300, 0}}, {{300, 0}}};
+    int16_t mono[3];
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 9000000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 9000001);
+    audio_capture_set_muted(false);
+    voice_test_fail_start(true);
+    assert(!audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_RAW);
+    submit_current(input, 3);
+    assert(audio_capture_read_mono(mono, 3, 9000002) == 3);
+    // Raw mix of slot 0=300 and slot 1=0, then 4× boost.
+    assert(mono[0] == 600 && mono[1] == 600 && mono[2] == 600);
+    voice_test_fail_start(false);
 }
 
 static void test_stereo_raw_slots(void)

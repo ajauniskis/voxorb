@@ -29,8 +29,16 @@ typedef struct {
 
 // Single consumer, nonblocking. Returns the number of frames copied.
 size_t audio_capture_read(audio_capture_frame_t *frames, size_t count);
+typedef enum {
+    AUDIO_CAPTURE_MODE_RAW = 0,
+    AUDIO_CAPTURE_MODE_VOICE = 1,
+} audio_capture_mode_t;
+
 // Reads +12 dB mono averages, saturates to S16, and zero-fills underruns. Returns frames copied.
 size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us);
+// Requests Raw or Voice. Returns whether Voice is running after the request.
+bool audio_capture_set_mode(audio_capture_mode_t mode);
+audio_capture_mode_t audio_capture_mode(void);
 // Reads interleaved PCM slot samples with no downmix or digital gain. Returns frames copied.
 size_t audio_capture_read_stereo(int16_t *samples, size_t count, int64_t pull_us);
 typedef enum {
