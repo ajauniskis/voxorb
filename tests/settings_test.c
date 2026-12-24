@@ -127,19 +127,10 @@ static lv_obj_t *find_text(const char *text)
             return &objects[i];
         }
     }
-    assert(0 && "missing label");
     return NULL;
 }
 
-// Object order inside settings_page_create(), after the screen at index 0: page, title, mode row,
-// mode label, mode track, knob, Raw, Voice, boot row, boot label, switch, rotation row,
-// rotation label, rotation value.
-enum {
-    PAGE = 1,
-    SWITCH = 11,
-    ROTATION_ROW = 12,
-    ROTATION_VALUE = 14,
-};
+enum { PAGE = 1 };
 
 static lv_obj_t *create_page(lv_obj_t **screen)
 {
@@ -180,13 +171,17 @@ static void test_boot_switch_saves_its_state(void)
     lv_obj_t *screen;
     create_page(&screen);
     stub_boot_muted = false;
+    lv_obj_t *label = find_text("Boot muted");
+    assert(label);
+    lv_obj_t *boot_switch = label + 1;
+    assert(boot_switch->parent == label->parent);
 
-    objects[SWITCH].checked = true;
-    fire(&objects[SWITCH], LV_EVENT_VALUE_CHANGED);
+    boot_switch->checked = true;
+    fire(boot_switch, LV_EVENT_VALUE_CHANGED);
     assert(stub_boot_muted);
 
-    objects[SWITCH].checked = false;
-    fire(&objects[SWITCH], LV_EVENT_VALUE_CHANGED);
+    boot_switch->checked = false;
+    fire(boot_switch, LV_EVENT_VALUE_CHANGED);
     assert(!stub_boot_muted);
 }
 
@@ -195,15 +190,34 @@ static void test_rotation_tap_cycles_and_shows_angle(void)
     lv_obj_t *screen;
     create_page(&screen);
     stub_rotation = 0;
+    lv_obj_t *label = find_text("Rotation");
+    assert(label);
+    lv_obj_t *value = label + 1;
+    assert(value->parent == label->parent);
 
     const char *expected[] = {"90°", "180°", "270°", "0°"};
     for (unsigned i = 0; i < 4; ++i) {
-        fire(&objects[ROTATION_ROW], LV_EVENT_CLICKED);
+        fire(label->parent, LV_EVENT_CLICKED);
         assert(stub_rotation == (i + 1) % 4);
-        assert(strncmp(objects[ROTATION_VALUE].text, expected[i], strlen(expected[i])) == 0);
+        assert(strncmp(value->text, expected[i], strlen(expected[i])) == 0);
     }
 }
 
+#if CONFIG_VOXORB_DIAGNOSTIC_STEREO
+static void test_mode_is_hidden_without_changing_saved_preference(void)
+{
+    stub_voice_mode = true;
+    stub_voice_writes = 0;
+    lv_obj_t *screen;
+    create_page(&screen);
+
+    assert(!find_text("Mode"));
+    assert(!find_text("Raw"));
+    assert(!find_text("Voice"));
+    assert(stub_voice_mode);
+    assert(stub_voice_writes == 0);
+}
+#else
 static void test_mode_defaults_to_raw_and_saves_voice(void)
 {
     lv_obj_t *screen;
@@ -211,9 +225,9 @@ static void test_mode_defaults_to_raw_and_saves_voice(void)
     stub_voice_mode = false;
     stub_voice_writes = 0;
 
-    assert(strcmp(find_text("Mode")->text, "Mode") == 0);
-    assert(strcmp(find_text("Raw")->text, "Raw") == 0);
-    assert(strcmp(find_text("Voice")->text, "Voice") == 0);
+    assert(find_text("Mode"));
+    assert(find_text("Raw"));
+    assert(find_text("Voice"));
     assert(find_text("Raw")->text_color == 0x000000);
     assert(find_text("Voice")->text_color == 0xA4ADA8);
     assert(!find_text("Raw")->clickable);
@@ -264,6 +278,7 @@ static void test_mode_slide_applies_only_when_choice_changes(void)
     assert(stub_voice_writes == 2);
     stub_indev = NULL;
 }
+#endif
 
 static void test_zero_touch_flags_match_bsp_and_180_is_identity(void)
 {
@@ -279,8 +294,12 @@ int main(void)
     test_page_starts_hidden_and_toggles();
     test_boot_switch_saves_its_state();
     test_rotation_tap_cycles_and_shows_angle();
+#if CONFIG_VOXORB_DIAGNOSTIC_STEREO
+    test_mode_is_hidden_without_changing_saved_preference();
+#else
     test_mode_defaults_to_raw_and_saves_voice();
     test_mode_slide_applies_only_when_choice_changes();
+#endif
     test_zero_touch_flags_match_bsp_and_180_is_identity();
     return 0;
 }
