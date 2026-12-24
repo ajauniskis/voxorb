@@ -15,6 +15,7 @@ struct lv_obj_t {
     bool clickable;
     bool checked;
     char text[32];
+    uint32_t text_color;
     lv_event_cb_t cbs[4];
     uint32_t codes[4];
     unsigned cb_count;
@@ -86,7 +87,8 @@ void lv_indev_get_point(const lv_indev_t *indev, lv_point_t *point)
 }
 void lv_obj_set_style_text_color(lv_obj_t *obj, lv_color_t color, uint32_t selector)
 {
-    (void)obj; (void)color; (void)selector;
+    (void)selector;
+    obj->text_color = color.value;
 }
 void lv_obj_set_style_text_font(lv_obj_t *obj, const lv_font_t *font, uint32_t selector)
 {
@@ -130,7 +132,7 @@ static lv_obj_t *find_text(const char *text)
 }
 
 // Object order inside settings_page_create(), after the screen at index 0: page, title, mode row,
-// mode label, mode track, Raw, Voice, knob, boot row, boot label, switch, rotation row,
+// mode label, mode track, knob, Raw, Voice, boot row, boot label, switch, rotation row,
 // rotation label, rotation value.
 enum {
     PAGE = 1,
@@ -212,18 +214,30 @@ static void test_mode_defaults_to_raw_and_saves_voice(void)
     assert(strcmp(find_text("Mode")->text, "Mode") == 0);
     assert(strcmp(find_text("Raw")->text, "Raw") == 0);
     assert(strcmp(find_text("Voice")->text, "Voice") == 0);
+    assert(find_text("Raw")->text_color == 0x000000);
+    assert(find_text("Voice")->text_color == 0xA4ADA8);
+    assert(!find_text("Raw")->clickable);
+    assert(!find_text("Voice")->clickable);
 
-    fire(find_text("Voice"), LV_EVENT_CLICKED);
+    stub_indev = (lv_indev_t *)&stub_point;
+    stub_point.x = 140;
+    fire(&objects[5], LV_EVENT_CLICKED);
+    assert(stub_voice_mode);
+    assert(stub_voice_writes == 1);
+    assert(find_text("Raw")->text_color == 0xA4ADA8);
+    assert(find_text("Voice")->text_color == 0x000000);
+
+    fire(&objects[5], LV_EVENT_CLICKED);
     assert(stub_voice_mode);
     assert(stub_voice_writes == 1);
 
-    fire(find_text("Voice"), LV_EVENT_CLICKED);
-    assert(stub_voice_mode);
-    assert(stub_voice_writes == 1);
-
-    fire(find_text("Raw"), LV_EVENT_CLICKED);
+    stub_point.x = 20;
+    fire(&objects[5], LV_EVENT_CLICKED);
     assert(!stub_voice_mode);
     assert(stub_voice_writes == 2);
+    assert(find_text("Raw")->text_color == 0x000000);
+    assert(find_text("Voice")->text_color == 0xA4ADA8);
+    stub_indev = NULL;
 }
 
 static void test_mode_slide_applies_only_when_choice_changes(void)

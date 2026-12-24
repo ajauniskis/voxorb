@@ -9,6 +9,8 @@ static lv_obj_t *s_boot_switch;
 static lv_obj_t *s_rotation_value;
 static lv_obj_t *s_mode_track;
 static lv_obj_t *s_mode_knob;
+static lv_obj_t *s_mode_raw;
+static lv_obj_t *s_mode_voice;
 
 static void show_rotation(void)
 {
@@ -19,7 +21,11 @@ static void show_rotation(void)
 
 static void show_mode(void)
 {
-    lv_obj_align(s_mode_knob, settings_store_voice_mode() ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID, 0, 0);
+    const bool voice = settings_store_voice_mode();
+    lv_obj_align(s_mode_knob, voice ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID, 0, 0);
+    // Labels sit above the knob, so the covered name has to switch to black to stay readable.
+    lv_obj_set_style_text_color(s_mode_raw, voice ? lv_color_hex(0xA4ADA8) : lv_color_black(), 0);
+    lv_obj_set_style_text_color(s_mode_voice, voice ? lv_color_black() : lv_color_hex(0xA4ADA8), 0);
 }
 
 static void apply_mode(bool voice)
@@ -28,18 +34,6 @@ static void apply_mode(bool voice)
         settings_store_set_voice_mode(voice);
     }
     show_mode();
-}
-
-static void mode_raw_clicked(lv_event_t *event)
-{
-    (void)event;
-    apply_mode(false);
-}
-
-static void mode_voice_clicked(lv_event_t *event)
-{
-    (void)event;
-    apply_mode(true);
 }
 
 static void mode_slid(lv_event_t *event)
@@ -114,16 +108,6 @@ void settings_page_create(lv_obj_t *parent)
     lv_obj_set_style_bg_opa(s_mode_track, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(s_mode_track, 20, 0);
     lv_obj_set_clickable(s_mode_track, true);
-    lv_obj_t *raw = create_label(s_mode_track, "Raw", LV_ALIGN_LEFT_MID, 0);
-    lv_obj_set_style_text_font(raw, &lv_font_montserrat_18, 0);
-    lv_obj_align(raw, LV_ALIGN_LEFT_MID, 16, 0);
-    lv_obj_set_clickable(raw, true);
-    lv_obj_add_event_cb(raw, mode_raw_clicked, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *voice = create_label(s_mode_track, "Voice", LV_ALIGN_RIGHT_MID, 0);
-    lv_obj_set_style_text_font(voice, &lv_font_montserrat_18, 0);
-    lv_obj_align(voice, LV_ALIGN_RIGHT_MID, -12, 0);
-    lv_obj_set_clickable(voice, true);
-    lv_obj_add_event_cb(voice, mode_voice_clicked, LV_EVENT_CLICKED, NULL);
     s_mode_knob = lv_obj_create(s_mode_track);
     lv_obj_remove_style_all(s_mode_knob);
     lv_obj_set_size(s_mode_knob, 84, 40);
@@ -131,6 +115,12 @@ void settings_page_create(lv_obj_t *parent)
     lv_obj_set_style_bg_opa(s_mode_knob, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(s_mode_knob, 20, 0);
     lv_obj_set_clickable(s_mode_knob, true);
+    s_mode_raw = create_label(s_mode_track, "Raw", LV_ALIGN_LEFT_MID, 0);
+    lv_obj_set_style_text_font(s_mode_raw, &lv_font_montserrat_18, 0);
+    lv_obj_align(s_mode_raw, LV_ALIGN_LEFT_MID, 16, 0);
+    s_mode_voice = create_label(s_mode_track, "Voice", LV_ALIGN_RIGHT_MID, 0);
+    lv_obj_set_style_text_font(s_mode_voice, &lv_font_montserrat_18, 0);
+    lv_obj_align(s_mode_voice, LV_ALIGN_RIGHT_MID, -12, 0);
     show_mode();
     lv_obj_add_event_cb(s_mode_track, mode_slid, LV_EVENT_PRESSING, NULL);
     lv_obj_add_event_cb(s_mode_knob, mode_slid, LV_EVENT_PRESSING, NULL);
