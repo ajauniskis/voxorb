@@ -15,9 +15,11 @@ void voice_poll(void);
 
 #ifdef ESP_PLATFORM
 size_t voice_read_mono(int16_t *samples, size_t count);
+unsigned voice_latency_us(void);
 #else
 // Renders one USB pull from already-copied stereo frames. Host-only synchronous path.
-void voice_render_mono(const audio_capture_frame_t *frames, size_t frames_copied, size_t count,
-                       int16_t *samples);
+size_t voice_render_mono(const audio_capture_frame_t *frames, size_t frames_copied, size_t count,
+                         int16_t *samples);
 void voice_test_fail_start(bool fail);
+void voice_test_fail_runtime(void);
 #endif

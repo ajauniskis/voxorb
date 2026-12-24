@@ -78,22 +78,33 @@ audio_capture_mode_t audio_capture_mode(void)
 
 bool audio_capture_set_mode(audio_capture_mode_t requested)
 {
-    capture_lock_acquire();
     if (requested == AUDIO_CAPTURE_MODE_VOICE) {
-        if (!voice_is_running() && !voice_start()) {
+        if (atomic_load_explicit(&mode, memory_order_acquire) == AUDIO_CAPTURE_MODE_VOICE &&
+            voice_is_running()) {
+            return true;
+        }
+        if (!voice_start()) {
             atomic_store_explicit(&mode, AUDIO_CAPTURE_MODE_RAW, memory_order_release);
-            capture_lock_release();
             return false;
         }
+        capture_lock_acquire();
         atomic_store_explicit(&mode, AUDIO_CAPTURE_MODE_VOICE, memory_order_release);
         discard_queued_audio();
+        voice_reset();
         capture_lock_release();
         return true;
     }
-    voice_stop();
+    capture_lock_acquire();
+    const bool stop_voice =
+        atomic_load_explicit(&mode, memory_order_acquire) == AUDIO_CAPTURE_MODE_VOICE ||
+        voice_is_running();
     atomic_store_explicit(&mode, AUDIO_CAPTURE_MODE_RAW, memory_order_release);
     discard_queued_audio();
+    voice_reset();
     capture_lock_release();
+    if (stop_voice) {
+        voice_stop();
+    }
     return true;
 }
 
@@ -128,10 +139,12 @@ void audio_capture_usb_transition(microphone_stream_event_t event, int64_t now_u
     switch (event) {
         case MICROPHONE_STREAM_MOUNTED:
             usb_interface_selected = false;
+            voice_reset();
             // fall through
         case MICROPHONE_STREAM_RESUMED:
             usb_host_awake = true;
             discard_queued_audio();
+            voice_reset();
             break;
         case MICROPHONE_STREAM_UNMOUNTED:
             usb_interface_selected = false;
@@ -142,6 +155,7 @@ void audio_capture_usb_transition(microphone_stream_event_t event, int64_t now_u
         case MICROPHONE_STREAM_INTERFACE_SELECTED:
             usb_interface_selected = true;
             discard_queued_audio();
+            voice_reset();
             break;
         case MICROPHONE_STREAM_INTERFACE_DESELECTED:
             usb_interface_selected = false;
@@ -237,8 +251,17 @@ static size_t audio_capture_read_unlocked(audio_capture_frame_t *frames, size_t 
         frames[i] = buffer[(start + i) % AUDIO_CAPTURE_CAPACITY];
     }
     atomic_store_explicit(&read_position, start + copied, memory_order_release);
-    atomic_fetch_add_explicit(&underrun_frames, count - copied, memory_order_relaxed);
     return copied;
+}
+
+void audio_capture_note_stream_underrun(unsigned frames)
+{
+    atomic_fetch_add_explicit(&underrun_frames, frames, memory_order_relaxed);
+}
+
+void audio_capture_note_stream_overrun(unsigned frames)
+{
+    atomic_fetch_add_explicit(&overrun_frames, frames, memory_order_relaxed);
 }
 
 size_t audio_capture_read(audio_capture_frame_t *frames, size_t count)
@@ -301,9 +324,12 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
         copied = voice_read_mono(samples, count);
 #else
         audio_capture_frame_t frames[AUDIO_CAPTURE_CAPACITY];
-        copied = audio_capture_read_unlocked(frames, count);
-        voice_render_mono(frames, copied, count, samples);
+        const size_t frames_copied = audio_capture_read_unlocked(frames, count);
+        copied = voice_render_mono(frames, frames_copied, count, samples);
 #endif
+        if (copied < count) {
+            audio_capture_note_stream_underrun((unsigned)(count - copied));
+        }
         if (current_pull) {
             for (size_t i = 0; i < count; ++i) {
                 note_meter_sample(samples[i]);
@@ -324,6 +350,9 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
         if (current_pull) {
             note_meter_sample(samples[i]);
         }
+    }
+    if (copied < count) {
+        audio_capture_note_stream_underrun((unsigned)(count - copied));
     }
     capture_lock_release();
     return copied;
@@ -354,6 +383,9 @@ size_t audio_capture_read_stereo(int16_t *samples, size_t count, int64_t pull_us
             const int peak1 = slot1 < 0 ? -slot1 : slot1;
             note_meter_sample(peak0 > peak1 ? peak0 : peak1);
         }
+    }
+    if (copied < count) {
+        audio_capture_note_stream_underrun((unsigned)(count - copied));
     }
     capture_lock_release();
     return copied;

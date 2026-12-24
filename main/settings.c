@@ -24,7 +24,9 @@ static void show_mode(void)
 
 static void apply_mode(bool voice)
 {
-    settings_store_set_voice_mode(voice);
+    if (settings_store_voice_mode() != voice) {
+        settings_store_set_voice_mode(voice);
+    }
     show_mode();
 }
 

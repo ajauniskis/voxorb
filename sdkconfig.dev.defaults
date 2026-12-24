@@ -1,2 +1,4 @@
 CONFIG_VOXORB_USB_CDC_LOG=y
 # CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT is not set
+# Dev CDC state reports CPU busy percent from idle runtime.
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y

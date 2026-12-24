@@ -28,12 +28,17 @@ const lv_font_t lv_font_montserrat_28 = {0};
 static bool stub_boot_muted;
 static uint8_t stub_rotation;
 static bool stub_voice_mode;
+static unsigned stub_voice_writes;
 bool settings_store_boot_muted(void) { return stub_boot_muted; }
 void settings_store_set_boot_muted(bool muted) { stub_boot_muted = muted; }
 uint8_t settings_store_rotation(void) { return stub_rotation; }
 void settings_store_set_rotation(uint8_t quarter_turns) { stub_rotation = quarter_turns & 3; }
 bool settings_store_voice_mode(void) { return stub_voice_mode; }
-void settings_store_set_voice_mode(bool voice) { stub_voice_mode = voice; }
+void settings_store_set_voice_mode(bool voice)
+{
+    stub_voice_mode = voice;
+    ++stub_voice_writes;
+}
 
 static lv_obj_t objects[32];
 static unsigned object_count;
@@ -69,13 +74,15 @@ void lv_obj_set_style_radius(lv_obj_t *obj, int radius, uint32_t selector)
 void lv_obj_get_coords(const lv_obj_t *obj, lv_area_t *coords)
 {
     (void)obj;
-    *coords = (lv_area_t){0};
+    *coords = (lv_area_t){.x1 = 0, .x2 = 168};
 }
-lv_indev_t *lv_indev_active(void) { return NULL; }
+static lv_indev_t *stub_indev;
+static lv_point_t stub_point;
+lv_indev_t *lv_indev_active(void) { return stub_indev; }
 void lv_indev_get_point(const lv_indev_t *indev, lv_point_t *point)
 {
     (void)indev;
-    (void)point;
+    *point = stub_point;
 }
 void lv_obj_set_style_text_color(lv_obj_t *obj, lv_color_t color, uint32_t selector)
 {
@@ -200,6 +207,7 @@ static void test_mode_defaults_to_raw_and_saves_voice(void)
     lv_obj_t *screen;
     create_page(&screen);
     stub_voice_mode = false;
+    stub_voice_writes = 0;
 
     assert(strcmp(find_text("Mode")->text, "Mode") == 0);
     assert(strcmp(find_text("Raw")->text, "Raw") == 0);
@@ -207,9 +215,40 @@ static void test_mode_defaults_to_raw_and_saves_voice(void)
 
     fire(find_text("Voice"), LV_EVENT_CLICKED);
     assert(stub_voice_mode);
+    assert(stub_voice_writes == 1);
+
+    fire(find_text("Voice"), LV_EVENT_CLICKED);
+    assert(stub_voice_mode);
+    assert(stub_voice_writes == 1);
 
     fire(find_text("Raw"), LV_EVENT_CLICKED);
     assert(!stub_voice_mode);
+    assert(stub_voice_writes == 2);
+}
+
+static void test_mode_slide_applies_only_when_choice_changes(void)
+{
+    lv_obj_t *screen;
+    create_page(&screen);
+    stub_voice_mode = false;
+    stub_voice_writes = 0;
+    stub_indev = (lv_indev_t *)&stub_point;
+
+    stub_point.x = 140;
+    fire(&objects[5], LV_EVENT_PRESSING);
+    assert(stub_voice_mode);
+    assert(stub_voice_writes == 1);
+
+    fire(&objects[5], LV_EVENT_PRESSING);
+    fire(&objects[5], LV_EVENT_PRESSING);
+    assert(stub_voice_mode);
+    assert(stub_voice_writes == 1);
+
+    stub_point.x = 20;
+    fire(&objects[5], LV_EVENT_PRESSING);
+    assert(!stub_voice_mode);
+    assert(stub_voice_writes == 2);
+    stub_indev = NULL;
 }
 
 static void test_zero_touch_flags_match_bsp_and_180_is_identity(void)
@@ -227,6 +266,7 @@ int main(void)
     test_boot_switch_saves_its_state();
     test_rotation_tap_cycles_and_shows_angle();
     test_mode_defaults_to_raw_and_saves_voice();
+    test_mode_slide_applies_only_when_choice_changes();
     test_zero_touch_flags_match_bsp_and_180_is_identity();
     return 0;
 }

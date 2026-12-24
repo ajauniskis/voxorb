@@ -107,8 +107,10 @@ bool settings_store_voice_mode(void)
 
 void settings_store_set_voice_mode(bool voice)
 {
-    s_voice_mode = voice;
-    save_u8("mode", voice);
+    if (s_voice_mode != voice) {
+        s_voice_mode = voice;
+        save_u8("mode", voice);
+    }
 #if !CONFIG_VOXORB_DIAGNOSTIC_STEREO
     audio_capture_set_mode(voice ? AUDIO_CAPTURE_MODE_VOICE : AUDIO_CAPTURE_MODE_RAW);
 #endif

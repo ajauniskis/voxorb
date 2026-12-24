@@ -59,3 +59,6 @@ bool audio_capture_set_muted(bool muted);
 void audio_capture_reset_muted(void);
 bool audio_capture_is_muted(void);
 audio_capture_stats_t audio_capture_stats(void);
+// USB-stream underrun/overrun notes used by the Voice pull and Voice queues.
+void audio_capture_note_stream_underrun(unsigned frames);
+void audio_capture_note_stream_overrun(unsigned frames);

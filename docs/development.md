@@ -102,13 +102,14 @@ The physical inputs describe the analog wiring. Captured PCM slot order is pendi
 
 Firmware opens the Waveshare BSP microphone at 48 kHz, signed 16-bit stereo, with 33 dB ES7210 input gain. Raw USB audio averages the two channels, applies 12 dB digital gain with S16 saturation, and sends 48 kHz mono. Voice uses PCM slot 0, averages three frames down to 16 kHz, runs ESP-SR 2.6.2 `AFE_TYPE_VC` WebRTC noise suppression with AGC off, linearly upsamples to 48 kHz, then applies the same 4× boost. The default saved Mode is Raw. The pinned ES7210 driver enables MIC1 and MIC2 and uses two standard Philips I²S slots in this mode. The driver uses its multichannel TDM mode for more than two enabled inputs. The capture boundary retains both PCM slots in wire order. Physical microphone placement for each PCM slot remains inconclusive. [Waveshare spectrum analyzer](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/tree/c2f5ee1bc721417e126f26630eef7ad45d19d56c/examples/esp-idf/05_Spec_Analyzer)
 
-The consumer can read whole frames without blocking. The buffer holds 2,048 frames (about 43 ms) and retains queued frames when new frames arrive at capacity. In Raw, the USB microphone callback reads these stereo frames, averages each pair into one signed 16-bit mono sample, and supplies silence for frames that are not yet available. In Voice, a processing task consumes the stereo frames and the USB callback reads the processed 48 kHz mono output. The counters measure frames dropped on write and frames unavailable on read. Both counters are logged every 10 seconds during recording.
+The consumer can read whole frames without blocking. The buffer holds 2,048 frames (about 43 ms) and retains queued frames when new frames arrive at capacity. In Raw, the USB microphone callback reads these stereo frames, averages each pair into one signed 16-bit mono sample, and supplies silence for frames that are not yet available. In Voice, a processing task consumes the stereo frames and the USB callback reads the processed 48 kHz mono output. The counters measure USB microphone frames dropped on write or Voice queue overflow, and frames zero-filled on the USB pull. Both counters are logged every 10 seconds during recording. Development CDC state also reports Voice `latency_us`, heap, PSRAM, and CPU busy percent.
 
 Run the host capture-boundary test from the repo root.
 
 ```bash
-cc -std=c11 -Wall -Wextra -Werror -I main main/audio_capture.c \
-  tests/audio_capture_test.c -o /tmp/voxorb-capture-test
+cc -std=c11 -Wall -Wextra -Werror -I tests/host -I main \
+  main/audio_capture.c main/voice.c tests/audio_capture_test.c \
+  -o /tmp/voxorb-capture-test
 /tmp/voxorb-capture-test
 ```
 
@@ -210,7 +211,7 @@ the current boot. Other fields are grouped by subsystem.
 |---|---|
 | `ui` | Supported screens, active screen, and the values displayed on the microphone screen. |
 | `settings` | Supported options, current values, and saved boot preferences. |
-| `audio` | Effective mute, streaming, host mute synchronization, microphone readiness, peaks, and capture errors. |
+| `audio` | Effective mute, streaming, host mute synchronization, microphone readiness, peaks, capture errors, Voice latency, heap, PSRAM, and CPU. |
 | `usb` | USB data connection, enumeration and suspend state, and the PMIC's VBUS-good reading. |
 | `battery` | Battery presence, charge percentage, and charging. |
 
