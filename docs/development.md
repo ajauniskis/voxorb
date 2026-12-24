@@ -23,7 +23,7 @@ Every build uses composite USB descriptors with the microphone on interfaces
 board's eFuse MAC. The development build also adds the CDC log port.
 
 - **Dev (`build-dev`):** the configuration used during development. It adds a CDC serial log port on interfaces 2–3 and puts the updater on interface 4. It accepts unsigned development apps. Build it with `idf.py -B build-dev -D SDKCONFIG=sdkconfig.dev -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev.defaults" build`. See [dev build with logs](#dev-build-with-logs).
-- **Diag (`build-diag`):** development firmware with raw stereo USB capture for the [raw audio baseline](raw-audio-baseline.md). Normal dev and release builds keep the mono microphone.
+- **Diag (`build-diag`):** development firmware with raw stereo USB capture for the [raw audio baseline](raw-audio-baseline.md). Normal dev and release builds keep the 48 kHz mono microphone, with Raw and Voice modes.
 - **Release (`build`):** plain `idf.py build`. The updater is on interface 2 and logs go to UART0. The installed signed app accepts updates signed with its provisioned key.
 
 ## OTA development and recovery
@@ -100,9 +100,9 @@ The physical inputs describe the analog wiring. Captured PCM slot order is pendi
 
 ## Microphone capture
 
-Firmware opens the Waveshare BSP microphone at 48 kHz, signed 16-bit stereo, with 33 dB ES7210 input gain. The USB path averages the two channels, applies 12 dB digital gain with S16 saturation, and sends mono audio. The pinned ES7210 driver enables MIC1 and MIC2 and uses two standard Philips I²S slots in this mode. The driver uses its multichannel TDM mode for more than two enabled inputs. The capture boundary retains both PCM slots in wire order. Physical microphone placement for each PCM slot remains inconclusive. [Waveshare spectrum analyzer](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/tree/c2f5ee1bc721417e126f26630eef7ad45d19d56c/examples/esp-idf/05_Spec_Analyzer)
+Firmware opens the Waveshare BSP microphone at 48 kHz, signed 16-bit stereo, with 33 dB ES7210 input gain. Raw USB audio averages the two channels, applies 12 dB digital gain with S16 saturation, and sends 48 kHz mono. Voice uses PCM slot 0, averages three frames down to 16 kHz, runs ESP-SR 2.6.2 `AFE_TYPE_VC` WebRTC noise suppression with AGC off, linearly upsamples to 48 kHz, then applies the same 4× boost. The default saved Mode is Raw. The pinned ES7210 driver enables MIC1 and MIC2 and uses two standard Philips I²S slots in this mode. The driver uses its multichannel TDM mode for more than two enabled inputs. The capture boundary retains both PCM slots in wire order. Physical microphone placement for each PCM slot remains inconclusive. [Waveshare spectrum analyzer](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/tree/c2f5ee1bc721417e126f26630eef7ad45d19d56c/examples/esp-idf/05_Spec_Analyzer)
 
-The consumer can read whole frames without blocking. The buffer holds 2,048 frames (about 43 ms) and retains queued frames when new frames arrive at capacity. The USB microphone callback reads these stereo frames, averages each pair into one signed 16-bit mono sample, and supplies silence for frames that are not yet available. The counters measure frames dropped on write and frames unavailable on read. Both counters are logged every 10 seconds during recording.
+The consumer can read whole frames without blocking. The buffer holds 2,048 frames (about 43 ms) and retains queued frames when new frames arrive at capacity. In Raw, the USB microphone callback reads these stereo frames, averages each pair into one signed 16-bit mono sample, and supplies silence for frames that are not yet available. In Voice, a processing task consumes the stereo frames and the USB callback reads the processed 48 kHz mono output. The counters measure frames dropped on write and frames unavailable on read. Both counters are logged every 10 seconds during recording.
 
 Run the host capture-boundary test from the repo root.
 
@@ -116,7 +116,7 @@ cc -std=c11 -Wall -Wextra -Werror -I main main/audio_capture.c \
 
 The firmware enumerates as a USB Audio Class device through `espressif/usb_device_uac` 1.3.2. It has a microphone and no speaker, and every build uses the composite descriptors in `main/usb/`. The version is pinned in `main/idf_component.yml` and `dependencies.lock`. The device has no speaker endpoint. Its one microphone channel is 48 kHz, 16-bit PCM. `sdkconfig.defaults` sets the identity: vendor `303a` (Espressif), product ID `564f`, and product string `VoxOrb`. The product ID is a project choice and isn't registered with Espressif.
 
-The microphone callback streams the averaged mono output of both ES7210 channels. The descriptor has no feedback endpoint, so the host can't adjust its rate to the board clock. Drift handling is still open.
+The microphone callback streams 48 kHz mono in both Raw and Voice. The descriptor has no feedback endpoint, so the host can't adjust its rate to the board clock. Drift handling is still open. Diagnostic stereo builds stay unprocessed two-slot capture.
 
 Use the **VoxOrb** input's microphone mute in Linux sound settings. A host USB Audio mute write changes the touchscreen and silences the capture stream. The touchscreen sends a USB Audio control-change notification so the host can reread the mute state. This notification is available with the CDC diagnostic port disabled. The ESP32-S3 has no spare IN endpoint when CDC and the updater are both active.
 

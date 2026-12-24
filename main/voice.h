@@ -11,8 +11,11 @@ bool voice_start(void);
 void voice_stop(void);
 void voice_reset(void);
 bool voice_is_running(void);
+void voice_poll(void);
 
-#ifndef ESP_PLATFORM
+#ifdef ESP_PLATFORM
+size_t voice_read_mono(int16_t *samples, size_t count);
+#else
 // Renders one USB pull from already-copied stereo frames. Host-only synchronous path.
 void voice_render_mono(const audio_capture_frame_t *frames, size_t frames_copied, size_t count,
                        int16_t *samples);

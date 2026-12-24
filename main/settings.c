@@ -7,12 +7,51 @@
 static lv_obj_t *s_settings_page;
 static lv_obj_t *s_boot_switch;
 static lv_obj_t *s_rotation_value;
+static lv_obj_t *s_mode_track;
+static lv_obj_t *s_mode_knob;
 
 static void show_rotation(void)
 {
     char text[16];
     snprintf(text, sizeof(text), "%u°  %s", settings_store_rotation() * 90u, LV_SYMBOL_REFRESH);
     lv_label_set_text(s_rotation_value, text);
+}
+
+static void show_mode(void)
+{
+    lv_obj_align(s_mode_knob, settings_store_voice_mode() ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID, 0, 0);
+}
+
+static void apply_mode(bool voice)
+{
+    settings_store_set_voice_mode(voice);
+    show_mode();
+}
+
+static void mode_raw_clicked(lv_event_t *event)
+{
+    (void)event;
+    apply_mode(false);
+}
+
+static void mode_voice_clicked(lv_event_t *event)
+{
+    (void)event;
+    apply_mode(true);
+}
+
+static void mode_slid(lv_event_t *event)
+{
+    (void)event;
+    lv_indev_t *indev = lv_indev_active();
+    if (!indev) {
+        return;
+    }
+    lv_point_t point;
+    lv_area_t coords;
+    lv_indev_get_point(indev, &point);
+    lv_obj_get_coords(s_mode_track, &coords);
+    apply_mode(point.x >= (coords.x1 + coords.x2) / 2);
 }
 
 static void boot_muted_changed(lv_event_t *event)
@@ -63,7 +102,40 @@ void settings_page_create(lv_obj_t *parent)
     // Children of the page, so they show and hide with it.
     create_label(s_settings_page, "Settings", LV_ALIGN_TOP_MID, 36);
 
-    lv_obj_t *boot_row = create_row(s_settings_page, 130);
+    lv_obj_t *mode_row = create_row(s_settings_page, 118);
+    create_label(mode_row, "Mode", LV_ALIGN_LEFT_MID, 0);
+    s_mode_track = lv_obj_create(mode_row);
+    lv_obj_remove_style_all(s_mode_track);
+    lv_obj_set_size(s_mode_track, 168, 40);
+    lv_obj_align(s_mode_track, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_set_style_bg_color(s_mode_track, lv_color_hex(0x262E29), 0);
+    lv_obj_set_style_bg_opa(s_mode_track, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(s_mode_track, 20, 0);
+    lv_obj_set_clickable(s_mode_track, true);
+    lv_obj_t *raw = create_label(s_mode_track, "Raw", LV_ALIGN_LEFT_MID, 0);
+    lv_obj_set_style_text_font(raw, &lv_font_montserrat_18, 0);
+    lv_obj_align(raw, LV_ALIGN_LEFT_MID, 16, 0);
+    lv_obj_set_clickable(raw, true);
+    lv_obj_add_event_cb(raw, mode_raw_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *voice = create_label(s_mode_track, "Voice", LV_ALIGN_RIGHT_MID, 0);
+    lv_obj_set_style_text_font(voice, &lv_font_montserrat_18, 0);
+    lv_obj_align(voice, LV_ALIGN_RIGHT_MID, -12, 0);
+    lv_obj_set_clickable(voice, true);
+    lv_obj_add_event_cb(voice, mode_voice_clicked, LV_EVENT_CLICKED, NULL);
+    s_mode_knob = lv_obj_create(s_mode_track);
+    lv_obj_remove_style_all(s_mode_knob);
+    lv_obj_set_size(s_mode_knob, 84, 40);
+    lv_obj_set_style_bg_color(s_mode_knob, lv_color_hex(0x55E994), 0);
+    lv_obj_set_style_bg_opa(s_mode_knob, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(s_mode_knob, 20, 0);
+    lv_obj_set_clickable(s_mode_knob, true);
+    show_mode();
+    lv_obj_add_event_cb(s_mode_track, mode_slid, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(s_mode_knob, mode_slid, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(s_mode_track, mode_slid, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(s_mode_knob, mode_slid, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *boot_row = create_row(s_settings_page, 188);
     create_label(boot_row, "Boot muted", LV_ALIGN_LEFT_MID, 0);
     s_boot_switch = lv_switch_create(boot_row);
     lv_obj_set_size(s_boot_switch, 72, 40);

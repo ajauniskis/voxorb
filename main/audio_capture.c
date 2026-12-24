@@ -297,9 +297,13 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
     }
     size_t copied = 0;
     if (audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE) {
+#ifdef ESP_PLATFORM
+        copied = voice_read_mono(samples, count);
+#else
         audio_capture_frame_t frames[AUDIO_CAPTURE_CAPACITY];
         copied = audio_capture_read_unlocked(frames, count);
         voice_render_mono(frames, copied, count, samples);
+#endif
         if (current_pull) {
             for (size_t i = 0; i < count; ++i) {
                 note_meter_sample(samples[i]);

@@ -1,4 +1,4 @@
-set(srcs "main.c" "audio_capture.c" "battery.c" "mic_mute.c" "screen_policy.c" "settings.c" "settings_store.c" "ui.c" "usb/usb_descriptors.c" "usb/usb_host.c" "usb/usb_update.c" "usb/usb_update_receive.c" "usb/usb_upload.c" "usb/usb_upload_esp.c")
+set(srcs "main.c" "audio_capture.c" "battery.c" "mic_mute.c" "screen_policy.c" "settings.c" "settings_store.c" "ui.c" "voice.c" "usb/usb_descriptors.c" "usb/usb_host.c" "usb/usb_update.c" "usb/usb_update_receive.c" "usb/usb_upload.c" "usb/usb_upload_esp.c")
 if(CONFIG_VOXORB_USB_CDC_LOG)
     list(APPEND srcs "usb/usb_log.c")
 endif()
@@ -8,10 +8,7 @@ endif()
 
 # TinyUSB calls our tud_descriptor_* callbacks, and the linker would drop those objects from a
 # static archive because nothing references them when it scans main.
-set(priv_requires app_update json log esp_timer espressif__tinyusb nvs_flash espressif__esp_lcd_touch)
-if(CONFIG_VOXORB_DIAGNOSTIC_STEREO)
-    list(APPEND priv_requires espressif__esp-sr)
-endif()
+set(priv_requires app_update json log esp_timer espressif__tinyusb nvs_flash espressif__esp_lcd_touch espressif__esp-sr)
 idf_component_register(SRCS ${srcs} PRIV_INCLUDE_DIRS "." PRIV_REQUIRES ${priv_requires}
                        EMBED_FILES "cues/downstep.pcm" "cues/upstep.pcm" WHOLE_ARCHIVE)
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-u voxorb_ota_compatibility")

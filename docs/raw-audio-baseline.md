@@ -4,7 +4,7 @@ Procedure for [issue #10](https://github.com/ajauniskis/voxorb/issues/10). WAV f
 
 ## Builds
 
-Normal development and release firmware keep the averaged 48 kHz mono USB microphone.
+Normal development and release firmware keep a 48 kHz mono USB microphone. Raw is the averaged mix. Voice is optional and does not change the USB format.
 
 ```bash
 uv run --locked voxorb build dev
@@ -130,7 +130,7 @@ Board C49E7E10B5F0, Waveshare ESP32-S3-Touch-AMOLED-1.75C rev1.1. Replay firmwar
 | Voxtype | pending; `voxtype` is not installed on the evaluation host |
 | Gain control | AGC raises level and does not flatten 20–60 cm speech; 0 clipped samples |
 | Live-voice | normal mono firmware `0.4.3-3-g96a3f26`; unmuted 10 s take `live-voice-mono.wav`: 480,000 frames, 48 kHz mono, RMS 562.1, peak 6992, 0 clipped; capture reported +960 underrun and +960 overrun frames |
-| Normal builds | Dev and release stay 48 kHz mono. Stereo USB, ESP-SR, and replay exist only in the diagnostic build |
+| Normal builds | Dev and release stay 48 kHz mono. Diagnostic stereo USB and offline ESP-SR replay stay in the diagnostic build. Issue #11 adds live Voice on normal builds |
 | Recommendation for #11 | Do not treat ESP-SR as a proven intelligibility upgrade. Keep Raw as the current 48 kHz mono mix. If Voice is added, start with single-slot WebRTC NS on PCM slot 0, AGC off. Dual-slot SE stays unused while mapping is inconclusive |
 
 ### Mapping retry

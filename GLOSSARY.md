@@ -52,6 +52,9 @@ The saved preference that keeps the microphone muted until an on-device tap afte
 **Display rotation**:
 The saved orientation of the screen and its touch controls, in quarter turns.
 
+**Mode**:
+The saved Raw or Voice choice for the microphone input. Raw is the averaged mix. Voice is single-slot noise suppression. The running Mode can fall back to Raw if Voice cannot start.
+
 **Battery status**:
 The reported battery presence, charge level, and charging state. A board can report an unavailable reading independently of battery absence.
 

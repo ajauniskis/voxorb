@@ -25,7 +25,7 @@
 
 ## What it is
 
-VoxOrb is open firmware for the **Waveshare ESP32-S3-Touch-AMOLED-1.75C**. It mixes the board’s two built-in microphones into one 48 kHz, 16-bit mono input and streams it over USB.
+VoxOrb is open firmware for the **Waveshare ESP32-S3-Touch-AMOLED-1.75C**. It presents one 48 kHz, 16-bit mono USB microphone. Raw mode mixes the two built-in microphones. Voice mode runs single-slot noise suppression and still streams 48 kHz mono.
 
 Linux sees a standard USB microphone. ALSA and PipeWire pick it up with no driver to install and no daemon running on your computer. Dictate a note, join a call, or record a clip, then choose **VoxOrb** as your input.
 
@@ -36,7 +36,7 @@ Linux sees a standard USB microphone. ALSA and PipeWire pick it up with no drive
 ## Why it's neat
 
 - **Plug in and it works.** It's a plain USB Audio Class microphone, so there's nothing to install on the host.
-- **The screen is the control panel.** Tap the mic to mute. A level meter shows what's going out, and a battery gauge shows charge.
+- **The screen is the control panel.** Tap the mic to mute. A level meter shows what's going out, a battery gauge shows charge, and Settings has a Raw/Voice Mode slider.
 - **Mute from either side.** Tap the board or use the input's mute in Linux sound settings. The two stay in sync.
 - **Audible cues.** Mute changes play a short tone.
 - **Safe updates over the same cable.** Firmware updates are signed. Each update goes to the spare slot, and if the new build fails to start, the board rolls back to the previous one.
@@ -64,7 +64,7 @@ Wired microphone streaming works on Linux and has been tested on the rev1.1 boar
 Known limits today:
 
 - It's a mic only. There's no USB speaker or playback path.
-- Gain is set to 33 dB plus 12 dB of digital gain. That's clear enough for speech, but noise on quiet takes is still being tuned.
+- Gain is set to 33 dB plus 12 dB of digital gain. Voice uses WebRTC noise suppression with AGC off; it is not a proven word-accuracy upgrade over Raw.
 
 ## Build from source
 
