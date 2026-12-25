@@ -30,7 +30,7 @@ VoxOrb is open firmware for the **Waveshare ESP32-S3-Touch-AMOLED-1.75C**. It pr
 Linux sees a standard USB microphone. ALSA and PipeWire pick it up with no driver to install and no daemon running on your computer. Dictate a note, join a call, or record a clip, then choose **VoxOrb** as your input.
 
 <p align="center">
-  <img src="docs/voxorb-states.svg" width="760" alt="Three round VoxOrb screens: a green microphone for streaming, a gray one for idle, and a red-slashed one for muted">
+  <img src="docs/voxorb-states.svg" width="760" alt="Three round VoxOrb screens: a green microphone with side waves for streaming, a gray one for idle, and a red-slashed one for muted">
 </p>
 
 ## Why it's neat

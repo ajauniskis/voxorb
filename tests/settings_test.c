@@ -304,6 +304,12 @@ static void test_missing_or_invalid_brightness_defaults_to_medium(void)
     const uint8_t medium = settings_brightness_percent(SETTINGS_BRIGHTNESS_MEDIUM);
     const uint8_t high = settings_brightness_percent(SETTINGS_BRIGHTNESS_HIGH);
     assert(low > 0 && low < medium && medium < high && high <= 100);
+
+    const uint8_t dim_low = settings_dim_percent(SETTINGS_BRIGHTNESS_LOW);
+    const uint8_t dim_medium = settings_dim_percent(SETTINGS_BRIGHTNESS_MEDIUM);
+    const uint8_t dim_high = settings_dim_percent(SETTINGS_BRIGHTNESS_HIGH);
+    assert(dim_low > 0 && dim_low <= low);
+    assert(dim_medium == dim_high && dim_medium <= medium && dim_medium < high);
 }
 
 static void test_brightness_tap_cycles_low_medium_and_high(void)

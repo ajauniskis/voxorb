@@ -38,6 +38,8 @@ static lv_obj_t *s_mic_cradle;
 static lv_obj_t *s_mic_stem;
 static lv_obj_t *s_mic_base;
 static lv_obj_t *s_mic_slash;
+static lv_obj_t *s_stream_wave_left;
+static lv_obj_t *s_stream_wave_right;
 static lv_obj_t *s_waiting_for_host;
 static lv_obj_t *s_meter;
 static lv_obj_t *s_battery_fill;
@@ -50,6 +52,7 @@ static screen_policy_t s_policy;
 static screen_t s_rendered_screen;
 static bool s_settings_rendered;
 static bool s_panel_lit;
+static bool s_panel_dimmed;
 static bool s_consume_wake_tap;
 #if CONFIG_VOXORB_USB_CDC_LOG
 static const char *s_displayed_mic_mode;
@@ -59,17 +62,27 @@ static void update_mic(bool muted, bool streaming)
 {
     const uint32_t state_color = muted ? COLOR_MUTED : streaming ? COLOR_STREAMING : COLOR_IDLE;
     static uint32_t last_color;
+    static int last_muted = -1;
+    static int last_streaming = -1;
     if (state_color != last_color) {
         const lv_color_t color = lv_color_hex(state_color);
         lv_obj_set_style_bg_color(s_mic_capsule, color, 0);
         lv_obj_set_style_arc_color(s_mic_cradle, color, LV_PART_MAIN);
         lv_obj_set_style_bg_color(s_mic_stem, color, 0);
         lv_obj_set_style_bg_color(s_mic_base, color, 0);
+        lv_obj_set_style_arc_color(s_stream_wave_left, color, LV_PART_MAIN);
+        lv_obj_set_style_arc_color(s_stream_wave_right, color, LV_PART_MAIN);
+        last_color = state_color;
+    }
+    if (muted != last_muted || streaming != last_streaming) {
         lv_obj_set_hidden(s_mic_slash, !muted);
+        lv_obj_set_hidden(s_stream_wave_left, !streaming);
+        lv_obj_set_hidden(s_stream_wave_right, !streaming);
 #if CONFIG_VOXORB_USB_CDC_LOG
         s_displayed_mic_mode = muted ? "muted" : streaming ? "streaming" : "idle";
 #endif
-        last_color = state_color;
+        last_muted = muted;
+        last_streaming = streaming;
     }
 }
 
@@ -128,14 +141,22 @@ static void update_screen(void)
                                                      lv_display_get_inactive_time(display), meter);
     s_rendered_screen = view.screen;
     s_consume_wake_tap = view.consume_wake_tap;
-    // Keep the panel dark until the first frame, then blank or restore the saved preset.
+    s_panel_dimmed = view.dimmed;
+    // Keep the panel dark until the first frame, then blank, dim, or restore the saved preset.
     static screen_t lit_screen = SCREEN_BLANK;
+    static bool lit_dimmed;
     if (s_panel_lit && view.screen == SCREEN_BLANK && lit_screen != SCREEN_BLANK) {
         settings_store_blank_display();
-    } else if (s_panel_lit && view.screen != SCREEN_BLANK && lit_screen == SCREEN_BLANK) {
-        settings_store_apply_brightness();
+    } else if (s_panel_lit && view.screen != SCREEN_BLANK &&
+               (lit_screen == SCREEN_BLANK || view.dimmed != lit_dimmed)) {
+        if (view.dimmed) {
+            settings_store_apply_dim_brightness();
+        } else {
+            settings_store_apply_brightness();
+        }
     }
     lit_screen = view.screen;
+    lit_dimmed = view.dimmed;
     const bool settings_visible = view.screen == SCREEN_SETTINGS;
     if (settings_visible != s_settings_rendered) {
         settings_page_set_visible(settings_visible);
@@ -157,6 +178,9 @@ static void light_first_frame(lv_event_t *event)
     lv_display_remove_event_cb_with_user_data(display, light_first_frame, NULL);
     if (s_rendered_screen == SCREEN_BLANK) {
         settings_store_blank_display();
+        s_panel_dimmed = false;
+    } else if (s_panel_dimmed) {
+        settings_store_apply_dim_brightness();
     } else {
         settings_store_apply_brightness();
     }
@@ -214,6 +238,8 @@ bool ui_debug_get_state(ui_debug_state_t *state)
         } else if (s_rendered_screen == SCREEN_MICROPHONE) {
             state->active_screen = "microphone";
             state->mic_mode = s_displayed_mic_mode;
+            state->streaming_cue = !lv_obj_is_hidden(s_stream_wave_left);
+            state->dimmed = s_panel_dimmed;
             state->meter_width = lv_bar_get_value(s_meter);
             state->waiting_for_host_mute = !lv_obj_is_hidden(s_waiting_for_host);
             snprintf(state->battery_label, sizeof(state->battery_label), "%s",
@@ -375,6 +401,26 @@ static lv_obj_t *rotate_icon_rect(lv_obj_t *parent, int w, int h, int x, int y, 
     return rect;
 }
 
+static lv_obj_t *create_stream_wave(lv_obj_t *parent, lv_coord_t x, int angle, lv_color_t color)
+{
+    lv_obj_t *wave = lv_arc_create(parent);
+    lv_obj_remove_style_all(wave);
+    lv_obj_set_clickable(wave, false);
+    lv_obj_set_scrollable(wave, false);
+    // Keep both ends inside 0..360 so the arc does not depend on wraparound.
+    lv_arc_set_bg_angles(wave, 120, 240);
+    lv_obj_set_size(wave, 28, 28);
+    lv_obj_align(wave, LV_ALIGN_CENTER, x, -52);
+    lv_obj_set_style_arc_width(wave, 5, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(wave, color, LV_PART_MAIN);
+    lv_obj_set_style_arc_rounded(wave, true, LV_PART_MAIN);
+    lv_obj_set_style_transform_pivot_x(wave, 14, 0);
+    lv_obj_set_style_transform_pivot_y(wave, 14, 0);
+    lv_obj_set_style_transform_rotation(wave, angle, 0);
+    lv_obj_set_hidden(wave, true);
+    return wave;
+}
+
 static void create_mic_button(lv_obj_t *screen)
 {
     lv_obj_t *button = lv_button_create(screen);
@@ -403,6 +449,9 @@ static void create_mic_button(lv_obj_t *screen)
 
     s_mic_slash = rotate_icon_rect(button, 105, 13, 0, -34, 450, lv_color_black());
     rotate_icon_rect(s_mic_slash, 105, 8, 0, 2, 0, lv_color_hex(COLOR_MUTED));
+    // Visible waves mark streaming even when the mute slash is showing.
+    s_stream_wave_left = create_stream_wave(button, -52, 0, idle);
+    s_stream_wave_right = create_stream_wave(button, 52, 1800, idle);
 }
 
 static void create_battery(lv_obj_t *screen)

@@ -30,6 +30,14 @@ static inline uint8_t settings_brightness_percent(uint8_t preset)
     return percent[settings_brightness_preset(preset)];
 }
 
+// Provisional streaming-dim level. Cap at the selected brightness so Low never brightens.
+static inline uint8_t settings_dim_percent(uint8_t preset)
+{
+    const uint8_t selected = settings_brightness_percent(preset);
+    const uint8_t dim = 20;
+    return dim < selected ? dim : selected;
+}
+
 // Touch flags for a rotation in clockwise quarter turns. Index 0 matches the BSP's startup flags.
 // Derived from the panel's MADCTL bits (MV swaps, MX and MY mirror) and the touch driver, which
 // mirrors before it swaps. Verify on the board: tap each corner after every rotation.
@@ -62,6 +70,8 @@ uint8_t settings_store_brightness(void);
 void settings_store_set_brightness(uint8_t preset);
 // Applies the selected normal brightness. Call with the display started.
 void settings_store_apply_brightness(void);
+// Dims to the readable streaming level without changing the saved preset.
+void settings_store_apply_dim_brightness(void);
 // Sets panel brightness to zero without changing the saved preset.
 void settings_store_blank_display(void);
 

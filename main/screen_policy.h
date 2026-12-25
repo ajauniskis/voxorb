@@ -18,6 +18,7 @@ typedef struct {
     bool host_was_ready;
     bool was_streaming;
     bool idle_blanked;
+    bool dimmed;
     bool consume_wake_tap;
     int64_t settings_activity_us;
     int64_t idle_activity_us;
@@ -30,6 +31,7 @@ typedef struct {
 typedef struct {
     screen_t screen;
     bool streaming;
+    bool dimmed;
     bool consume_wake_tap;
     bool clear_meter;
     bool show_meter;

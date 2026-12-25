@@ -139,6 +139,8 @@ static bool add_display_state(cJSON *root)
            cJSON_AddBoolToObject(ui, "readable", readable) &&
            (state.mic_mode ? cJSON_AddStringToObject(ui, "mic_mode", state.mic_mode)
                            : cJSON_AddNullToObject(ui, "mic_mode")) &&
+           add_optional_bool(ui, "streaming_cue", state.mic_mode ? state.streaming_cue : -1) &&
+           add_optional_bool(ui, "dimmed", state.mic_mode ? state.dimmed : -1) &&
            add_optional_number(ui, "meter_width_px", state.mic_mode ? state.meter_width : -1) &&
            add_optional_bool(ui, "waiting_for_host_mute", state.mic_mode ? state.waiting_for_host_mute : -1) &&
            (state.mic_mode ? cJSON_AddStringToObject(ui, "battery_label", state.battery_label)
