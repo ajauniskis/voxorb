@@ -83,14 +83,86 @@ static void test_idle_window_restarts(void)
     assert(refresh(&policy, 237000000, true, false, no_activity, meter).screen == SCREEN_SETTINGS);
 }
 
-static void test_streaming_does_not_blank(void)
+static void test_streaming_dims_without_blanking(void)
+{
+    screen_policy_t policy = {0};
+    audio_capture_meter_t meter = { .streaming = true };
+    const uint32_t no_activity = UINT32_MAX;
+
+    screen_view_t view = refresh(&policy, 0, true, false, no_activity, meter);
+    assert(view.screen == SCREEN_MICROPHONE && !view.dimmed);
+    view = refresh(&policy, 29999999, true, false, no_activity, meter);
+    assert(view.screen == SCREEN_MICROPHONE && !view.dimmed);
+    view = refresh(&policy, 30000000, true, false, no_activity, meter);
+    assert(view.screen == SCREEN_MICROPHONE && view.dimmed && !view.consume_wake_tap);
+    view = refresh(&policy, 120000000, true, false, no_activity, meter);
+    assert(view.screen == SCREEN_MICROPHONE && view.dimmed);
+
+    // Mute does not blank or undim a stream.
+    meter.muted = true;
+    view = refresh(&policy, 121000000, true, false, no_activity, meter);
+    assert(view.screen == SCREEN_MICROPHONE && view.dimmed && view.streaming);
+
+    // Touch restores brightness. The visible mic tap is not consumed.
+    view = refresh(&policy, 122000000, true, true, 0, meter);
+    assert(view.screen == SCREEN_MICROPHONE && !view.dimmed && !view.consume_wake_tap);
+    view = refresh(&policy, 122001000, true, false, 0, meter);
+    assert(!view.dimmed && !view.consume_wake_tap);
+    view = refresh(&policy, 122001000 + 29999999, true, false, no_activity, meter);
+    assert(!view.dimmed);
+    view = refresh(&policy, 122001000 + 30000000, true, false, no_activity, meter);
+    assert(view.dimmed);
+
+    // A tap observed between refreshes also restores brightness.
+    screen_policy_tap(&policy, 160000000, true);
+    view = refresh(&policy, 160000000, true, false, 0, meter);
+    assert(!view.dimmed && !view.consume_wake_tap);
+}
+
+static void test_stream_end_keeps_brightness(void)
 {
     screen_policy_t policy = {0};
     audio_capture_meter_t meter = { .streaming = true };
     const uint32_t no_activity = UINT32_MAX;
 
     assert(refresh(&policy, 0, true, false, no_activity, meter).screen == SCREEN_MICROPHONE);
-    assert(refresh(&policy, 120000000, true, false, no_activity, meter).screen == SCREEN_MICROPHONE);
+    assert(refresh(&policy, 30000000, true, false, no_activity, meter).dimmed);
+
+    meter.streaming = false;
+    screen_view_t view = refresh(&policy, 31000000, true, false, no_activity, meter);
+    assert(view.screen == SCREEN_MICROPHONE && view.dimmed && !view.streaming);
+    view = refresh(&policy, 90999999, true, false, no_activity, meter);
+    assert(view.screen == SCREEN_MICROPHONE && view.dimmed);
+    view = refresh(&policy, 91000000, true, false, no_activity, meter);
+    assert(view.screen == SCREEN_BLANK && !view.dimmed);
+
+    // A new stream restores the selected brightness, including while muted.
+    meter.streaming = true;
+    meter.muted = true;
+    view = refresh(&policy, 91000000, true, false, no_activity, meter);
+    assert(view.screen == SCREEN_MICROPHONE && !view.dimmed && view.streaming);
+
+    meter.streaming = false;
+    view = refresh(&policy, 92000000, true, false, no_activity, meter);
+    assert(view.screen == SCREEN_MICROPHONE && !view.dimmed);
+    view = refresh(&policy, 152000000, true, false, no_activity, meter);
+    assert(view.screen == SCREEN_BLANK);
+
+    // Touch after a dimmed stream ends restores brightness and restarts idle.
+    meter.streaming = true;
+    meter.muted = false;
+    assert(!refresh(&policy, 153000000, true, false, no_activity, meter).dimmed);
+    assert(refresh(&policy, 183000000, true, false, no_activity, meter).dimmed);
+    meter.streaming = false;
+    assert(refresh(&policy, 184000000, true, false, no_activity, meter).dimmed);
+    view = refresh(&policy, 185000000, true, true, 0, meter);
+    assert(view.screen == SCREEN_MICROPHONE && !view.dimmed && !view.consume_wake_tap);
+    view = refresh(&policy, 185001000, true, false, 0, meter);
+    assert(view.screen == SCREEN_MICROPHONE && !view.dimmed && !view.consume_wake_tap);
+    view = refresh(&policy, 245000999, true, false, no_activity, meter);
+    assert(view.screen == SCREEN_MICROPHONE && !view.dimmed);
+    view = refresh(&policy, 245001000, true, false, no_activity, meter);
+    assert(view.screen == SCREEN_BLANK);
 }
 
 int main(void)
@@ -149,6 +221,7 @@ int main(void)
 
     test_idle_blanking();
     test_idle_window_restarts();
-    test_streaming_does_not_blank();
+    test_streaming_dims_without_blanking();
+    test_stream_end_keeps_brightness();
     return 0;
 }

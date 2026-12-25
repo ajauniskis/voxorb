@@ -11,6 +11,8 @@ void ui_start(void);
 typedef struct {
     const char *active_screen;
     const char *mic_mode;
+    bool streaming_cue;
+    bool dimmed;
     int meter_width;
     bool waiting_for_host_mute;
     char battery_label[4];

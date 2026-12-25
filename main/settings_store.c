@@ -191,6 +191,13 @@ void settings_store_apply_brightness(void)
     }
 }
 
+void settings_store_apply_dim_brightness(void)
+{
+    if (bsp_display_brightness_set(settings_dim_percent(s_brightness)) != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to dim the display");
+    }
+}
+
 void settings_store_blank_display(void)
 {
     if (bsp_display_brightness_set(0) != ESP_OK) {

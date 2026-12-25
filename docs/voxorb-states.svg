@@ -19,6 +19,8 @@
       <rect x="-20" y="-50" width="40" height="60" rx="20"/>
       <path d="M-37-22a37 37 0 0 0 74 0" fill="none" stroke="#55E994" stroke-width="6" stroke-linecap="round"/>
       <path d="M-3 15h6v18h-6zM-15 33h30v6h-30z"/>
+      <path d="M-58-28a22 22 0 0 0 0 36" fill="none" stroke="#55E994" stroke-width="6" stroke-linecap="round"/>
+      <path d="M58-28a22 22 0 0 1 0 36" fill="none" stroke="#55E994" stroke-width="6" stroke-linecap="round"/>
     </g>
   </g>
   <g transform="translate(380 110)">
@@ -43,10 +45,10 @@
 
   <g font-family="Helvetica, Arial, sans-serif" text-anchor="middle">
     <text x="130" y="248" font-size="22" font-weight="700" fill="#55E994">Streaming</text>
-    <text x="130" y="272" font-size="15" fill="#8fa39b">Green: audio flowing over USB</text>
+    <text x="130" y="272" font-size="15" fill="#8fa39b">Waves: audio flowing over USB</text>
     <text x="380" y="248" font-size="22" font-weight="700" fill="#A4ADA8">Idle</text>
     <text x="380" y="272" font-size="15" fill="#8fa39b">Gray: unmuted, no audio pulled</text>
     <text x="630" y="248" font-size="22" font-weight="700" fill="#FF666D">Muted</text>
-    <text x="630" y="272" font-size="15" fill="#8fa39b">Red slash: silenced at the board</text>
+    <text x="630" y="272" font-size="15" fill="#8fa39b">Slash: silenced at the board</text>
   </g>
 </svg>
