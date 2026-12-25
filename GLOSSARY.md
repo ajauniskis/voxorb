@@ -52,6 +52,9 @@ The saved preference that keeps the microphone muted until an on-device tap afte
 **Display rotation**:
 The saved orientation of the screen and its touch controls, in quarter turns.
 
+**Brightness**:
+The saved Low, Medium, or High panel level used while the microphone screen, Settings, or the No-host message is shown. Medium is the default when no choice is saved.
+
 **Mode**:
 The saved Raw or Voice choice for the microphone input. Raw is the averaged mix. Voice is single-slot noise suppression. The running Mode can fall back to Raw if Voice cannot start.
 

@@ -211,7 +211,7 @@ the current boot. Other fields are grouped by subsystem.
 | Group | Contents |
 |---|---|
 | `ui` | Supported screens, active screen, and the values displayed on the microphone screen. |
-| `settings` | Supported options, current values, and saved boot preferences. |
+| `settings` | Supported options, current values, and saved boot preferences, including brightness. |
 | `audio` | Effective mute, streaming, host mute synchronization, microphone readiness, peaks, capture errors, Voice latency, heap, PSRAM, and CPU. |
 | `usb` | USB data connection, enumeration and suspend state, and the PMIC's VBUS-good reading. |
 | `battery` | Battery presence, charge percentage, and charging. |

@@ -16,6 +16,7 @@ static const char *NAMESPACE = "voxorb";
 static bool s_boot_muted;
 static bool s_voice_mode;
 static uint8_t s_rotation;
+static uint8_t s_brightness;
 static bool s_panel_cleared;
 
 // Added to the BSP by patch_bsp.cmake. Return NULL until bsp_display_start() succeeds.
@@ -53,15 +54,18 @@ static int read_u8(nvs_handle_t handle, const char *key, uint8_t fallback)
     return err == ESP_OK ? value : -1;
 }
 
-void settings_store_read_saved(int *boot_muted, int *rotation, int *voice_mode)
+void settings_store_read_saved(int *boot_muted, int *rotation, int *voice_mode, int *brightness)
 {
     nvs_handle_t handle;
     esp_err_t err = nvs_open(NAMESPACE, NVS_READONLY, &handle);
     *boot_muted = *rotation = *voice_mode = err == ESP_ERR_NVS_NOT_FOUND ? 0 : -1;
+    *brightness = err == ESP_ERR_NVS_NOT_FOUND ? SETTINGS_BRIGHTNESS_MEDIUM : -1;
     if (err == ESP_OK) {
         *boot_muted = read_u8(handle, "boot_muted", 0);
         *rotation = read_u8(handle, "rotation", 0);
         *voice_mode = read_u8(handle, "mode", 0);
+        const int saved_brightness = read_u8(handle, "brightness", SETTINGS_BRIGHTNESS_MEDIUM);
+        *brightness = saved_brightness < 0 ? -1 : settings_brightness_preset(saved_brightness);
         nvs_close(handle);
     }
 }
@@ -79,11 +83,12 @@ void settings_store_init(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "NVS unavailable (%s); using defaults", esp_err_to_name(err));
     }
-    int boot_muted, rotation, voice_mode;
-    settings_store_read_saved(&boot_muted, &rotation, &voice_mode);
+    int boot_muted, rotation, voice_mode, brightness;
+    settings_store_read_saved(&boot_muted, &rotation, &voice_mode, &brightness);
     s_boot_muted = boot_muted > 0;
     s_voice_mode = voice_mode > 0;
     s_rotation = rotation < 0 ? 0 : rotation & 3;
+    s_brightness = settings_brightness_preset(brightness);
 }
 
 void settings_store_apply_audio_mode(void)
@@ -172,4 +177,23 @@ void settings_store_apply_display(void)
     esp_lcd_touch_set_swap_xy(touch, flags.swap_xy);
     esp_lcd_touch_set_mirror_x(touch, flags.mirror_x);
     esp_lcd_touch_set_mirror_y(touch, flags.mirror_y);
+}
+
+uint8_t settings_store_brightness(void)
+{
+    return s_brightness;
+}
+
+void settings_store_apply_brightness(void)
+{
+    if (bsp_display_brightness_set(settings_brightness_percent(s_brightness)) != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to set display brightness");
+    }
+}
+
+void settings_store_set_brightness(uint8_t preset)
+{
+    s_brightness = settings_brightness_preset(preset);
+    save_u8("brightness", s_brightness);
+    settings_store_apply_brightness();
 }
