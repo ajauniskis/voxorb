@@ -372,6 +372,14 @@ bool voice_start(void)
     fetch_done = xSemaphoreCreateBinary();
     if (!chunk_buf || !feed_done || !fetch_done) {
         ESP_LOGE(TAG, "Voice start ran out of memory");
+        if (feed_done) {
+            vSemaphoreDelete(feed_done);
+            feed_done = NULL;
+        }
+        if (fetch_done) {
+            vSemaphoreDelete(fetch_done);
+            fetch_done = NULL;
+        }
         voice_stop();
         return false;
     }
@@ -380,8 +388,19 @@ bool voice_start(void)
     last_fetch_us = esp_timer_get_time();
     atomic_store_explicit(&latency_us, 0, memory_order_relaxed);
     atomic_store_explicit(&running, true, memory_order_release);
-    if (xTaskCreate(voice_feed_task, "voice_feed", 4096, NULL, 5, NULL) != pdPASS ||
-        xTaskCreate(voice_fetch_task, "voice_fetch", 8192, NULL, 5, NULL) != pdPASS) {
+    if (xTaskCreate(voice_feed_task, "voice_feed", 4096, NULL, 5, NULL) != pdPASS) {
+        // No task owns either completion semaphore yet.
+        vSemaphoreDelete(feed_done);
+        vSemaphoreDelete(fetch_done);
+        feed_done = fetch_done = NULL;
+        ESP_LOGE(TAG, "Voice feed task failed");
+        voice_stop();
+        return false;
+    }
+    if (xTaskCreate(voice_fetch_task, "voice_fetch", 8192, NULL, 5, NULL) != pdPASS) {
+        // The feed task must exit before its AFE resources are destroyed.
+        vSemaphoreDelete(fetch_done);
+        fetch_done = NULL;
         ESP_LOGE(TAG, "Voice tasks failed");
         voice_stop();
         return false;
