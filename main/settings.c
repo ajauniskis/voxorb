@@ -8,6 +8,7 @@
 static lv_obj_t *s_settings_page;
 static lv_obj_t *s_boot_switch;
 static lv_obj_t *s_rotation_value;
+static lv_obj_t *s_brightness_value;
 #if !CONFIG_VOXORB_DIAGNOSTIC_STEREO
 static lv_obj_t *s_mode_track;
 static lv_obj_t *s_mode_knob;
@@ -89,6 +90,19 @@ static lv_obj_t *create_row(lv_obj_t *page, lv_coord_t y)
     return row;
 }
 
+static void show_brightness(void)
+{
+    static const char *names[] = {"Low", "Medium", "High"};
+    lv_label_set_text_static(s_brightness_value, names[settings_store_brightness()]);
+}
+
+static void brightness_clicked(lv_event_t *event)
+{
+    (void)event;
+    settings_store_set_brightness((settings_store_brightness() + 1) % 3);
+    show_brightness();
+}
+
 void settings_page_create(lv_obj_t *parent)
 {
     s_settings_page = lv_obj_create(parent);
@@ -135,6 +149,14 @@ void settings_page_create(lv_obj_t *parent)
     lv_obj_add_event_cb(s_mode_knob, mode_slid, LV_EVENT_CLICKED, NULL);
     row_y += 70;
 #endif
+
+    lv_obj_t *brightness_row = create_row(s_settings_page, row_y);
+    create_label(brightness_row, "Brightness", LV_ALIGN_LEFT_MID, 0);
+    s_brightness_value = create_label(brightness_row, "", LV_ALIGN_RIGHT_MID, 0);
+    lv_obj_set_style_text_color(s_brightness_value, lv_color_hex(0x55E994), 0);
+    show_brightness();
+    lv_obj_add_event_cb(brightness_row, brightness_clicked, LV_EVENT_CLICKED, NULL);
+    row_y += 67;
 
     lv_obj_t *boot_row = create_row(s_settings_page, row_y);
     create_label(boot_row, "Boot muted", LV_ALIGN_LEFT_MID, 0);

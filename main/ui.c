@@ -49,6 +49,7 @@ static lv_obj_t *s_no_host;
 static screen_policy_t s_policy;
 static screen_t s_rendered_screen;
 static bool s_settings_rendered;
+static bool s_panel_lit;
 #if CONFIG_VOXORB_USB_CDC_LOG
 static const char *s_displayed_mic_mode;
 #endif
@@ -125,6 +126,12 @@ static void update_screen(void)
     const screen_view_t view = screen_policy_refresh(&s_policy, now, host_ready, touch_down,
                                                      lv_display_get_inactive_time(display), meter);
     s_rendered_screen = view.screen;
+    // Keep the panel dark until the first frame, then restore the saved preset after blank.
+    static screen_t lit_screen = SCREEN_BLANK;
+    if (s_panel_lit && view.screen != SCREEN_BLANK && lit_screen == SCREEN_BLANK) {
+        settings_store_apply_brightness();
+    }
+    lit_screen = view.screen;
     const bool settings_visible = view.screen == SCREEN_SETTINGS;
     if (settings_visible != s_settings_rendered) {
         settings_page_set_visible(settings_visible);
@@ -144,9 +151,8 @@ static void light_first_frame(lv_event_t *event)
 {
     lv_display_t *display = lv_event_get_current_target(event);
     lv_display_remove_event_cb_with_user_data(display, light_first_frame, NULL);
-    if (bsp_display_backlight_on() != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to set display brightness");
-    }
+    settings_store_apply_brightness();
+    s_panel_lit = true;
 }
 
 static void toggle_settings(void)
@@ -190,7 +196,9 @@ bool ui_debug_get_state(ui_debug_state_t *state)
         .boot_muted = settings_store_boot_muted(),
         .rotation = settings_store_rotation(),
     };
-    settings_store_read_saved(&state->saved_boot_muted, &state->saved_rotation, &state->saved_voice_mode);
+    settings_store_read_saved(&state->saved_boot_muted, &state->saved_rotation, &state->saved_voice_mode,
+                              &state->saved_brightness);
+    state->brightness = settings_store_brightness();
     state->voice_mode = audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE;
     if (s_main_screen) {
         if (s_rendered_screen == SCREEN_SETTINGS) {

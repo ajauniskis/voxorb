@@ -9,6 +9,27 @@ typedef struct {
     bool mirror_y;
 } settings_touch_flags_t;
 
+enum {
+    SETTINGS_BRIGHTNESS_LOW = 0,
+    SETTINGS_BRIGHTNESS_MEDIUM = 1,
+    SETTINGS_BRIGHTNESS_HIGH = 2,
+};
+
+// Missing or unknown saved values use Medium so an upgrade stays readable.
+static inline uint8_t settings_brightness_preset(int saved)
+{
+    return saved == SETTINGS_BRIGHTNESS_LOW || saved == SETTINGS_BRIGHTNESS_HIGH
+               ? (uint8_t)saved
+               : SETTINGS_BRIGHTNESS_MEDIUM;
+}
+
+// Provisional panel levels. Confirm Low stays readable on the physical AMOLED.
+static inline uint8_t settings_brightness_percent(uint8_t preset)
+{
+    static const uint8_t percent[] = {40, 70, 100};
+    return percent[settings_brightness_preset(preset)];
+}
+
 // Touch flags for a rotation in clockwise quarter turns. Index 0 matches the BSP's startup flags.
 // Derived from the panel's MADCTL bits (MV swaps, MX and MY mirror) and the touch driver, which
 // mirrors before it swaps. Verify on the board: tap each corner after every rotation.
@@ -36,6 +57,11 @@ uint8_t settings_store_rotation(void);
 void settings_store_set_rotation(uint8_t quarter_turns);
 // Applies the saved rotation to the panel and touch. Call with the display started.
 void settings_store_apply_display(void);
+uint8_t settings_store_brightness(void);
+// Saves the Low/Medium/High preset and applies it to the panel.
+void settings_store_set_brightness(uint8_t preset);
+// Applies the selected normal brightness. Call with the display started.
+void settings_store_apply_brightness(void);
 
 // Effective boot preferences in NVS (including defaults), or -1 on a read error.
-void settings_store_read_saved(int *boot_muted, int *rotation, int *voice_mode);
+void settings_store_read_saved(int *boot_muted, int *rotation, int *voice_mode, int *brightness);

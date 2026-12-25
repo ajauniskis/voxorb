@@ -30,6 +30,7 @@ static bool stub_boot_muted;
 static uint8_t stub_rotation;
 static bool stub_voice_mode;
 static unsigned stub_voice_writes;
+static uint8_t stub_brightness = SETTINGS_BRIGHTNESS_MEDIUM;
 bool settings_store_boot_muted(void) { return stub_boot_muted; }
 void settings_store_set_boot_muted(bool muted) { stub_boot_muted = muted; }
 uint8_t settings_store_rotation(void) { return stub_rotation; }
@@ -40,8 +41,10 @@ void settings_store_set_voice_mode(bool voice)
     stub_voice_mode = voice;
     ++stub_voice_writes;
 }
+uint8_t settings_store_brightness(void) { return stub_brightness; }
+void settings_store_set_brightness(uint8_t preset) { stub_brightness = preset; }
 
-static lv_obj_t objects[32];
+static lv_obj_t objects[48];
 static unsigned object_count;
 
 static lv_obj_t *new_object(lv_obj_t *parent)
@@ -289,6 +292,50 @@ static void test_zero_touch_flags_match_bsp_and_180_is_identity(void)
     assert(!half.swap_xy && !half.mirror_x && !half.mirror_y);
 }
 
+static void test_missing_or_invalid_brightness_defaults_to_medium(void)
+{
+    assert(settings_brightness_preset(-1) == SETTINGS_BRIGHTNESS_MEDIUM);
+    assert(settings_brightness_preset(3) == SETTINGS_BRIGHTNESS_MEDIUM);
+    assert(settings_brightness_preset(SETTINGS_BRIGHTNESS_LOW) == SETTINGS_BRIGHTNESS_LOW);
+    assert(settings_brightness_preset(SETTINGS_BRIGHTNESS_MEDIUM) == SETTINGS_BRIGHTNESS_MEDIUM);
+    assert(settings_brightness_preset(SETTINGS_BRIGHTNESS_HIGH) == SETTINGS_BRIGHTNESS_HIGH);
+
+    const uint8_t low = settings_brightness_percent(SETTINGS_BRIGHTNESS_LOW);
+    const uint8_t medium = settings_brightness_percent(SETTINGS_BRIGHTNESS_MEDIUM);
+    const uint8_t high = settings_brightness_percent(SETTINGS_BRIGHTNESS_HIGH);
+    assert(low > 0 && low < medium && medium < high && high <= 100);
+}
+
+static void test_brightness_tap_cycles_low_medium_and_high(void)
+{
+    lv_obj_t *screen;
+    stub_brightness = SETTINGS_BRIGHTNESS_MEDIUM;
+    create_page(&screen);
+
+    lv_obj_t *label = find_text("Brightness");
+    assert(label);
+    lv_obj_t *value = label + 1;
+    assert(value->parent == label->parent);
+    assert(strcmp(value->text, "Medium") == 0);
+
+    const char *expected[] = {"High", "Low", "Medium"};
+    const uint8_t presets[] = {
+        SETTINGS_BRIGHTNESS_HIGH, SETTINGS_BRIGHTNESS_LOW, SETTINGS_BRIGHTNESS_MEDIUM,
+    };
+    for (unsigned i = 0; i < 3; ++i) {
+        fire(label->parent, LV_EVENT_CLICKED);
+        assert(stub_brightness == presets[i]);
+        assert(strcmp(value->text, expected[i]) == 0);
+    }
+
+    // Existing controls stay present after the new row.
+    assert(find_text("Boot muted"));
+    assert(find_text("Rotation"));
+#if !CONFIG_VOXORB_DIAGNOSTIC_STEREO
+    assert(find_text("Mode"));
+#endif
+}
+
 int main(void)
 {
     test_page_starts_hidden_and_toggles();
@@ -301,5 +348,7 @@ int main(void)
     test_mode_slide_applies_only_when_choice_changes();
 #endif
     test_zero_touch_flags_match_bsp_and_180_is_identity();
+    test_missing_or_invalid_brightness_defaults_to_medium();
+    test_brightness_tap_cycles_low_medium_and_high();
     return 0;
 }

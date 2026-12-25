@@ -22,6 +22,8 @@ typedef struct {
     int saved_boot_muted;
     int saved_rotation;
     int saved_voice_mode;
+    int brightness;
+    int saved_brightness;
 } ui_debug_state_t;
 
 bool ui_debug_get_state(ui_debug_state_t *state);
