@@ -101,27 +101,29 @@ static void update_meter(screen_view_t view)
     lv_bar_set_value(s_meter, width, LV_ANIM_OFF);
 }
 
-static void update_battery(void)
+static void update_battery(bool force)
 {
     static battery_status_t previous = { .percent = INT8_MIN };
     static char text[4];
     const battery_status_t status = battery_status();
-    if (status.percent == previous.percent && status.charging == previous.charging) {
+    if (!force && status.percent == previous.percent && status.charging == previous.charging &&
+        status.present == previous.present) {
         return;
     }
 
-    const bool present = status.percent >= 0;
-    const bool charging = present && status.charging > 0;
-    lv_bar_set_value(s_battery_fill, present ? status.percent : 0, LV_ANIM_OFF);
+    const bool absent = battery_status_absent(status);
+    const bool has_percent = battery_status_has_percent(status);
+    const bool charging = battery_status_charging(status);
+    lv_bar_set_value(s_battery_fill, has_percent ? status.percent : 0, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(s_battery_fill,
-                              lv_color_hex(charging ? COLOR_STREAMING : COLOR_BATTERY_FILL),
+                              lv_color_hex(charging && has_percent ? COLOR_STREAMING : COLOR_BATTERY_FILL),
                               LV_PART_INDICATOR);
     lv_obj_set_hidden(s_battery_bolt, !charging);
-    lv_obj_set_hidden(s_battery_slash, status.percent != BATTERY_ABSENT);
-    if (present) {
+    lv_obj_set_hidden(s_battery_slash, !absent);
+    if (has_percent) {
         snprintf(text, sizeof(text), "%u", (unsigned)(uint8_t)status.percent);
     }
-    const char *label = present ? text : status.percent == BATTERY_UNKNOWN ? "?" : "";
+    const char *label = has_percent ? text : absent ? "" : "?";
     for (size_t i = 0; i < sizeof(s_battery_numbers) / sizeof(s_battery_numbers[0]); ++i) {
         lv_label_set_text_static(s_battery_numbers[i], label);
     }
@@ -167,7 +169,14 @@ static void update_screen(void)
     lv_obj_set_hidden(s_waiting_for_host, !mic_mute_is_waiting());
     update_mic(meter.muted, view.streaming);
     update_meter(view);
-    update_battery();
+    // After connected idle the panel was dark, so redraw the latest sample and ask for a fresh one.
+    static screen_t previous_screen = SCREEN_BLANK;
+    const bool woke = previous_screen == SCREEN_BLANK && view.screen != SCREEN_BLANK;
+    previous_screen = view.screen;
+    if (woke) {
+        battery_request_refresh();
+    }
+    update_battery(woke);
     lv_label_set_text_static(s_audio_mode,
                              audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE ? "Voice" : "Raw");
 }
