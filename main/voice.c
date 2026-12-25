@@ -210,6 +210,11 @@ static void voice_feed_task(void *arg)
     (void)arg;
     audio_capture_frame_t frames[48];
     while (voice_running()) {
+        // Capture the generation before reading. A reset can happen after the
+        // capture read releases its lock and before we acquire voice_lock.
+        portENTER_CRITICAL(&voice_lock);
+        const unsigned read_generation = generation;
+        portEXIT_CRITICAL(&voice_lock);
         const size_t copied = audio_capture_read(frames, 48);
         if (!copied) {
             vTaskDelay(pdMS_TO_TICKS(1));
@@ -218,7 +223,7 @@ static void voice_feed_task(void *arg)
         bool fed = false;
         unsigned dropped = 0;
         portENTER_CRITICAL(&voice_lock);
-        const unsigned gen = generation;
+        const unsigned gen = read_generation;
         for (size_t i = 0; i < copied && gen == generation; ++i) {
             slot0_pending[slot0_pending_count++] = frames[i].pcm[0];
             if (slot0_pending_count < 3) {
@@ -251,6 +256,9 @@ static void voice_fetch_task(void *arg)
 {
     (void)arg;
     while (voice_running()) {
+        portENTER_CRITICAL(&voice_lock);
+        const unsigned fetch_generation = generation;
+        portEXIT_CRITICAL(&voice_lock);
         afe_fetch_result_t *result = afe->fetch_with_delay(afe_data, pdMS_TO_TICKS(50));
         if (!result || result->data_size <= 0) {
             continue;
@@ -260,9 +268,13 @@ static void voice_fetch_task(void *arg)
             atomic_store_explicit(&running, false, memory_order_release);
             break;
         }
+        portENTER_CRITICAL(&voice_lock);
+        if (fetch_generation != generation) {
+            portEXIT_CRITICAL(&voice_lock);
+            continue;
+        }
         const int64_t now = esp_timer_get_time();
         last_fetch_us = now;
-        portENTER_CRITICAL(&voice_lock);
         if (feed_stamp_read != feed_stamp_write) {
             const int64_t started =
                 feed_stamp_us[feed_stamp_read % (sizeof(feed_stamp_us) / sizeof(feed_stamp_us[0]))];
@@ -271,7 +283,7 @@ static void voice_fetch_task(void *arg)
                 atomic_store_explicit(&latency_us, (unsigned)(now - started), memory_order_relaxed);
             }
         }
-        const unsigned gen = generation;
+        const unsigned gen = fetch_generation;
         const size_t samples = (size_t)result->data_size / sizeof(int16_t);
         const int16_t *data = result->data;
         unsigned dropped = 0;
@@ -445,7 +457,11 @@ void voice_poll(void)
         return;
     }
     const int64_t now = esp_timer_get_time();
-    if (audio_capture_meter(now).streaming && now - last_fetch_us > VOICE_STALL_US) {
+    const bool streaming = audio_capture_meter(now).streaming;
+    portENTER_CRITICAL(&voice_lock);
+    const int64_t fetched_at = last_fetch_us;
+    portEXIT_CRITICAL(&voice_lock);
+    if (streaming && now - fetched_at > VOICE_STALL_US) {
         ESP_LOGE(TAG, "Voice pipeline stalled");
         atomic_store_explicit(&running, false, memory_order_release);
     }
