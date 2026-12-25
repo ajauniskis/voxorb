@@ -4,6 +4,7 @@ menu "VoxOrb"
         bool
         default y
         select LV_FONT_MONTSERRAT_18
+        select LV_FONT_MONTSERRAT_24
         select LV_FONT_MONTSERRAT_28
 
     config VOXORB_DIAGNOSTIC_STEREO

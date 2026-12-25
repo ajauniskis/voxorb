@@ -23,7 +23,7 @@
 
 static const char *TAG = "voxorb_ui";
 
-#define METER_WIDTH 186
+#define METER_WIDTH 218
 #define COLOR_IDLE 0xA4ADA8
 #define COLOR_STREAMING 0x55E994
 #define COLOR_MUTED 0xFF666D
@@ -418,13 +418,13 @@ static lv_obj_t *create_stream_wave(lv_obj_t *parent, lv_coord_t x, int angle, l
     lv_obj_set_scrollable(wave, false);
     // Keep both ends inside 0..360 so the arc does not depend on wraparound.
     lv_arc_set_bg_angles(wave, 120, 240);
-    lv_obj_set_size(wave, 28, 28);
-    lv_obj_align(wave, LV_ALIGN_CENTER, x, -52);
-    lv_obj_set_style_arc_width(wave, 5, LV_PART_MAIN);
+    lv_obj_set_size(wave, 38, 38);
+    lv_obj_align(wave, LV_ALIGN_CENTER, x, -27);
+    lv_obj_set_style_arc_width(wave, 7, LV_PART_MAIN);
     lv_obj_set_style_arc_color(wave, color, LV_PART_MAIN);
     lv_obj_set_style_arc_rounded(wave, true, LV_PART_MAIN);
-    lv_obj_set_style_transform_pivot_x(wave, 14, 0);
-    lv_obj_set_style_transform_pivot_y(wave, 14, 0);
+    lv_obj_set_style_transform_pivot_x(wave, 19, 0);
+    lv_obj_set_style_transform_pivot_y(wave, 19, 0);
     lv_obj_set_style_transform_rotation(wave, angle, 0);
     lv_obj_set_hidden(wave, true);
     return wave;
@@ -434,47 +434,49 @@ static void create_mic_button(lv_obj_t *screen)
 {
     lv_obj_t *button = lv_button_create(screen);
     lv_obj_remove_style_all(button);
-    lv_obj_set_size(button, 252, 214);
-    lv_obj_align(button, LV_ALIGN_CENTER, 0, 9);
+    lv_obj_set_size(button, 288, 244);
+    lv_obj_center(button);
     lv_obj_add_event_cb(button, mute_button_event, LV_EVENT_CLICKED, NULL);
     // A tap can still reach the mic button if USB went inactive during the press.
     lv_obj_add_event_cb(button, no_host_tap_event, LV_EVENT_SHORT_CLICKED, NULL);
 
     const lv_color_t idle = lv_color_hex(COLOR_IDLE);
-    s_mic_capsule = icon_rect(button, 34, 65, 0, -52, LV_RADIUS_CIRCLE, idle);
-    s_mic_stem = icon_rect(button, 7, 22, 0, 4, 0, idle);
-    s_mic_base = icon_rect(button, 34, 7, 0, 17, LV_RADIUS_CIRCLE, idle);
+    s_mic_capsule = icon_rect(button, 46, 87, 0, -27, LV_RADIUS_CIRCLE, idle);
+    s_mic_stem = icon_rect(button, 9, 30, 0, 48, 0, idle);
+    s_mic_base = icon_rect(button, 46, 9, 0, 65, LV_RADIUS_CIRCLE, idle);
 
     s_mic_cradle = lv_arc_create(button);
     lv_obj_remove_style_all(s_mic_cradle);
     lv_obj_set_clickable(s_mic_cradle, false);
     lv_obj_set_scrollable(s_mic_cradle, false);
     lv_arc_set_bg_angles(s_mic_cradle, 0, 180);
-    lv_obj_set_size(s_mic_cradle, 74, 74);
-    lv_obj_align(s_mic_cradle, LV_ALIGN_CENTER, 0, -38);
-    lv_obj_set_style_arc_width(s_mic_cradle, 5, LV_PART_MAIN);
+    lv_obj_set_size(s_mic_cradle, 100, 100);
+    lv_obj_align(s_mic_cradle, LV_ALIGN_CENTER, 0, -8);
+    lv_obj_set_style_arc_width(s_mic_cradle, 7, LV_PART_MAIN);
     lv_obj_set_style_arc_color(s_mic_cradle, idle, LV_PART_MAIN);
     lv_obj_set_style_arc_rounded(s_mic_cradle, true, LV_PART_MAIN);
 
-    s_mic_slash = rotate_icon_rect(button, 105, 13, 0, -34, 450, lv_color_black());
-    rotate_icon_rect(s_mic_slash, 105, 8, 0, 2, 0, lv_color_hex(COLOR_MUTED));
+    s_mic_slash = rotate_icon_rect(button, 141, 18, 0, -3, 450, lv_color_black());
+    rotate_icon_rect(s_mic_slash, 141, 11, 0, 3, 0, lv_color_hex(COLOR_MUTED));
     // Visible waves mark streaming even when the mute slash is showing.
-    s_stream_wave_left = create_stream_wave(button, -52, 0, idle);
-    s_stream_wave_right = create_stream_wave(button, 52, 1800, idle);
+    s_stream_wave_left = create_stream_wave(button, -70, 0, idle);
+    s_stream_wave_right = create_stream_wave(button, 70, 1800, idle);
 }
 
-static void create_battery(lv_obj_t *screen)
+static void create_status_row(lv_obj_t *screen)
 {
     const lv_color_t gray = lv_color_hex(COLOR_IDLE);
     const lv_color_t background = lv_color_hex(COLOR_BATTERY_CASE);
     const lv_color_t fill = lv_color_hex(COLOR_BATTERY_FILL);
-    icon_rect(screen, 6, 15, 30, -153, 2, gray);
-    lv_obj_t *gauge = icon_rect(screen, 56, 29, 0, -153, 5, background);
+    const int row_y = -153;
+    const int battery_x = 42;
+    icon_rect(screen, 7, 17, battery_x + 33, row_y, 2, gray);
+    lv_obj_t *gauge = icon_rect(screen, 62, 32, battery_x, row_y, 5, background);
     lv_obj_set_style_border_width(gauge, 2, 0);
     lv_obj_set_style_border_color(gauge, gray, 0);
     lv_obj_set_style_pad_all(gauge, 0, 0);
 
-    s_battery_fill = create_bar(gauge, 50, 23, 3, background, fill);
+    s_battery_fill = create_bar(gauge, 56, 26, 3, background, fill);
     lv_obj_center(s_battery_fill);
     // Outline the number so it stays legible when the charging fill passes behind it.
     for (size_t i = 0; i < sizeof(s_battery_numbers) / sizeof(s_battery_numbers[0]); ++i) {
@@ -487,20 +489,20 @@ static void create_battery(lv_obj_t *screen)
         s_battery_numbers[i] = label;
     }
 
-    s_battery_slash = rotate_icon_rect(screen, 68, 3, 0, -153, -310, gray);
+    s_battery_slash = rotate_icon_rect(screen, 75, 3, battery_x, row_y, -310, gray);
     s_battery_bolt = lv_label_create(screen);
     lv_obj_set_clickable(s_battery_bolt, false);
     lv_label_set_text_static(s_battery_bolt, LV_SYMBOL_CHARGE);
     lv_obj_set_style_text_color(s_battery_bolt, lv_color_hex(COLOR_STREAMING), 0);
     lv_obj_set_style_text_font(s_battery_bolt, &lv_font_montserrat_28, 0);
-    lv_obj_align(s_battery_bolt, LV_ALIGN_CENTER, 47, -153);
+    lv_obj_align(s_battery_bolt, LV_ALIGN_CENTER, battery_x + 52, row_y);
 
     s_audio_mode = lv_label_create(screen);
     lv_obj_set_clickable(s_audio_mode, false);
     lv_label_set_text_static(s_audio_mode, "Raw");
     lv_obj_set_style_text_color(s_audio_mode, gray, 0);
-    lv_obj_set_style_text_font(s_audio_mode, &lv_font_montserrat_18, 0);
-    lv_obj_align(s_audio_mode, LV_ALIGN_CENTER, -78, -153);
+    lv_obj_set_style_text_font(s_audio_mode, &lv_font_montserrat_24, 0);
+    lv_obj_align(s_audio_mode, LV_ALIGN_CENTER, -battery_x, row_y);
 }
 
 void ui_start(void)
@@ -527,7 +529,7 @@ void ui_start(void)
     lv_obj_set_clickable(s_main_screen, false);
     lv_obj_set_scrollable(s_main_screen, false);
     lv_obj_set_size(s_main_screen, LV_PCT(100), LV_PCT(100));
-    create_battery(s_main_screen);
+    create_status_row(s_main_screen);
     create_mic_button(s_main_screen);
     settings_page_create(screen);
     s_waiting_for_host = lv_label_create(s_main_screen);
@@ -535,10 +537,10 @@ void ui_start(void)
     lv_obj_set_style_text_color(s_waiting_for_host, lv_color_hex(COLOR_IDLE), 0);
     lv_obj_set_style_text_font(s_waiting_for_host, &lv_font_montserrat_18, 0);
     lv_obj_align(s_waiting_for_host, LV_ALIGN_TOP_MID, 0, 332);
-    s_meter = create_bar(s_main_screen, METER_WIDTH, 8, LV_RADIUS_CIRCLE,
+    s_meter = create_bar(s_main_screen, METER_WIDTH, 10, LV_RADIUS_CIRCLE,
                          lv_color_hex(COLOR_METER_TRACK), lv_color_hex(COLOR_STREAMING));
     lv_bar_set_range(s_meter, 0, METER_WIDTH);
-    lv_obj_align(s_meter, LV_ALIGN_TOP_MID, 0, 373);
+    lv_obj_align(s_meter, LV_ALIGN_TOP_MID, 0, 372);
     s_no_host = create_no_host_message(screen);
 #if CONFIG_VOXORB_USB_CDC_LOG
     s_debug_pointer = lv_indev_create();
