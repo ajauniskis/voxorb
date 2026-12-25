@@ -38,7 +38,7 @@ A short audible tone indicating a change to the microphone's mute state.
 ## Screen and settings
 
 **Microphone screen**:
-The on-device screen showing microphone mute and streaming state, the audio level, the running Mode, and battery status while a USB host is ready.
+The on-device screen showing microphone mute and streaming state, the audio level, the running Mode, and battery status while a USB host is ready. After one idle minute with no stream, the panel blanks until touch, a stream, or PWR.
 
 **Settings screen**:
 The on-device screen for changing saved preferences, opened or closed with the PWR key.

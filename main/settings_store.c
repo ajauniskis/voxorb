@@ -191,6 +191,13 @@ void settings_store_apply_brightness(void)
     }
 }
 
+void settings_store_blank_display(void)
+{
+    if (bsp_display_brightness_set(0) != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to blank the display");
+    }
+}
+
 void settings_store_set_brightness(uint8_t preset)
 {
     s_brightness = settings_brightness_preset(preset);
