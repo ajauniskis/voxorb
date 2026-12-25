@@ -90,6 +90,87 @@ static lv_obj_t *create_row(lv_obj_t *page, lv_coord_t y)
     return row;
 }
 
+static lv_obj_t *s_choices[INDICATOR_COUNT];
+
+static void draw_indicator_icon(lv_event_t *event)
+{
+    lv_obj_t *choice = lv_event_get_target_obj(event);
+    lv_area_t area;
+    lv_obj_get_coords(choice, &area);
+    const int x = area.x1 + 35;
+    const int y = area.y1 + 23;
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_draw_line_dsc_t stroke;
+    lv_draw_line_dsc_init(&stroke);
+    stroke.color = choice == s_choices[settings_store_indicator()] ? lv_color_black() : lv_color_hex(0xA4ADA8);
+    stroke.width = 4;
+    stroke.round_start = stroke.round_end = true;
+    if (choice == s_choices[INDICATOR_LINE]) {
+        stroke.p1 = (lv_point_precise_t){x - 17, y};
+        stroke.p2 = (lv_point_precise_t){x + 17, y};
+        lv_draw_line(layer, &stroke);
+    } else if (choice == s_choices[INDICATOR_BARS]) {
+        static const int heights[] = {4, 10, 6, 13, 5};
+        for (int i = 0; i < 5; i++) {
+            stroke.p1 = (lv_point_precise_t){x - 16 + 8 * i, y - heights[i]};
+            stroke.p2 = (lv_point_precise_t){x - 16 + 8 * i, y + heights[i]};
+            lv_draw_line(layer, &stroke);
+        }
+    } else {
+        static const int offsets[] = {0, 0, -2, -7, -9, -7, 0, 6, 8, 6, 0, -6, -8, -6, 0, 6, 7, 3, 0, 0};
+        lv_point_precise_t points[sizeof(offsets) / sizeof(offsets[0])];
+        stroke.point_cnt = sizeof(points) / sizeof(points[0]);
+        for (int i = 0; i < stroke.point_cnt; i++) {
+            points[i] = (lv_point_precise_t){x - 19 + 2 * i, y + offsets[i]};
+        }
+        stroke.points = points;
+        lv_draw_line(layer, &stroke);
+    }
+}
+
+static void show_indicator(void)
+{
+    for (indicator_t i = 0; i < INDICATOR_COUNT; i++) {
+        lv_obj_set_style_bg_opa(s_choices[i], i == settings_store_indicator() ? LV_OPA_COVER : 0, 0);
+    }
+}
+
+static void indicator_clicked(lv_event_t *event)
+{
+    for (indicator_t i = 0; i < INDICATOR_COUNT; i++) {
+        if (lv_event_get_target_obj(event) == s_choices[i] && i != settings_store_indicator()) {
+            settings_store_set_indicator(i);
+            show_indicator();
+            return;
+        }
+    }
+}
+
+static void create_indicator_row(lv_coord_t y)
+{
+    lv_obj_t *row = create_row(s_settings_page, y);
+    create_label(row, "Indicator", LV_ALIGN_LEFT_MID, 0);
+    lv_obj_t *track = lv_obj_create(row);
+    lv_obj_remove_style_all(track);
+    lv_obj_set_size(track, 210, 46);
+    lv_obj_align(track, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_set_style_bg_color(track, lv_color_hex(0x262E29), 0);
+    lv_obj_set_style_bg_opa(track, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(track, 23, 0);
+    for (indicator_t i = 0; i < INDICATOR_COUNT; i++) {
+        lv_obj_t *choice = s_choices[i] = lv_obj_create(track);
+        lv_obj_remove_style_all(choice);
+        lv_obj_set_size(choice, 70, 46);
+        lv_obj_align(choice, LV_ALIGN_LEFT_MID, 70 * i, 0);
+        lv_obj_set_clickable(choice, true);
+        lv_obj_set_style_radius(choice, 23, 0);
+        lv_obj_set_style_bg_color(choice, lv_color_hex(0x55E994), 0);
+        lv_obj_add_event_cb(choice, draw_indicator_icon, LV_EVENT_DRAW_MAIN, NULL);
+        lv_obj_add_event_cb(choice, indicator_clicked, LV_EVENT_CLICKED, NULL);
+    }
+    show_indicator();
+}
+
 static void show_brightness(void)
 {
     static const char *names[] = {"Low", "Medium", "High"};
@@ -117,9 +198,10 @@ void settings_page_create(lv_obj_t *parent)
     // Children of the page, so they show and hide with it.
     create_label(s_settings_page, "Settings", LV_ALIGN_TOP_MID, 36);
 
-    lv_coord_t row_y = 118;
+    lv_coord_t row_y = 146;
 #if !CONFIG_VOXORB_DIAGNOSTIC_STEREO
-    lv_obj_t *mode_row = create_row(s_settings_page, row_y);
+    lv_obj_t *mode_row = create_row(s_settings_page, 86);
+    lv_obj_set_size(mode_row, 332, 60);
     create_label(mode_row, "Mode", LV_ALIGN_LEFT_MID, 0);
     s_mode_track = lv_obj_create(mode_row);
     lv_obj_remove_style_all(s_mode_track);
@@ -147,16 +229,17 @@ void settings_page_create(lv_obj_t *parent)
     lv_obj_add_event_cb(s_mode_knob, mode_slid, LV_EVENT_PRESSING, NULL);
     lv_obj_add_event_cb(s_mode_track, mode_slid, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(s_mode_knob, mode_slid, LV_EVENT_CLICKED, NULL);
-    row_y += 70;
 #endif
 
+    create_indicator_row(row_y);
+    row_y += 60;
     lv_obj_t *brightness_row = create_row(s_settings_page, row_y);
     create_label(brightness_row, "Brightness", LV_ALIGN_LEFT_MID, 0);
     s_brightness_value = create_label(brightness_row, "", LV_ALIGN_RIGHT_MID, 0);
     lv_obj_set_style_text_color(s_brightness_value, lv_color_hex(0x55E994), 0);
     show_brightness();
     lv_obj_add_event_cb(brightness_row, brightness_clicked, LV_EVENT_CLICKED, NULL);
-    row_y += 67;
+    row_y += 60;
 
     lv_obj_t *boot_row = create_row(s_settings_page, row_y);
     create_label(boot_row, "Boot muted", LV_ALIGN_LEFT_MID, 0);
@@ -172,7 +255,8 @@ void settings_page_create(lv_obj_t *parent)
     }
     lv_obj_add_event_cb(s_boot_switch, boot_muted_changed, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *rotation_row = create_row(s_settings_page, row_y + 67);
+    lv_obj_t *rotation_row = create_row(s_settings_page, row_y + 60);
+    lv_obj_set_size(rotation_row, 326, 60);
     create_label(rotation_row, "Rotation", LV_ALIGN_LEFT_MID, 0);
     s_rotation_value = create_label(rotation_row, "", LV_ALIGN_RIGHT_MID, 0);
     lv_obj_set_style_text_color(s_rotation_value, lv_color_hex(0x55E994), 0);

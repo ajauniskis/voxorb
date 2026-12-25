@@ -9,6 +9,21 @@ typedef struct {
     bool mirror_y;
 } settings_touch_flags_t;
 
+typedef enum {
+    INDICATOR_LINE = 0,
+    INDICATOR_BARS = 1,
+    INDICATOR_WAVE = 2,
+    INDICATOR_COUNT,
+} indicator_t;
+
+static inline indicator_t settings_indicator(int saved)
+{
+    return saved >= 0 && saved < INDICATOR_COUNT ? (indicator_t)saved : INDICATOR_LINE;
+}
+
+indicator_t settings_store_indicator(void);
+void settings_store_set_indicator(indicator_t indicator);
+
 enum {
     SETTINGS_BRIGHTNESS_LOW = 0,
     SETTINGS_BRIGHTNESS_MEDIUM = 1,
@@ -76,4 +91,4 @@ void settings_store_apply_dim_brightness(void);
 void settings_store_blank_display(void);
 
 // Effective boot preferences in NVS (including defaults), or -1 on a read error.
-void settings_store_read_saved(int *boot_muted, int *rotation, int *voice_mode, int *brightness);
+void settings_store_read_saved(int *boot_muted, int *rotation, int *voice_mode, int *brightness, int *indicator);

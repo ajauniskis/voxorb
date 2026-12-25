@@ -24,6 +24,8 @@ typedef struct {
     int saved_boot_muted;
     int saved_rotation;
     int saved_voice_mode;
+    int indicator;
+    int saved_indicator;
     int brightness;
     int saved_brightness;
 } ui_debug_state_t;

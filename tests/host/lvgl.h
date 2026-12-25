@@ -77,3 +77,16 @@ void lv_label_set_text_static(lv_obj_t *label, const char *text);
 lv_color_t lv_color_black(void);
 lv_color_t lv_color_white(void);
 lv_color_t lv_color_hex(uint32_t hex);
+
+typedef lv_point_t lv_point_precise_t;
+typedef struct lv_layer_t lv_layer_t;
+typedef struct {
+    lv_point_precise_t p1, p2, *points;
+    int point_cnt, width;
+    bool round_start, round_end;
+    lv_color_t color;
+} lv_draw_line_dsc_t;
+enum { LV_EVENT_DRAW_MAIN = 4 };
+lv_layer_t *lv_event_get_layer(lv_event_t *event);
+void lv_draw_line_dsc_init(lv_draw_line_dsc_t *stroke);
+void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *stroke);
