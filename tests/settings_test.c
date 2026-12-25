@@ -20,6 +20,7 @@ struct lv_obj_t {
     uint32_t codes[4];
     unsigned cb_count;
     int radius;
+    uint8_t opacity;
 };
 
 const lv_font_t lv_font_montserrat_18 = {0};
@@ -43,6 +44,26 @@ void settings_store_set_voice_mode(bool voice)
 }
 uint8_t settings_store_brightness(void) { return stub_brightness; }
 void settings_store_set_brightness(uint8_t preset) { stub_brightness = preset; }
+
+static indicator_t stub_indicator;
+static unsigned indicator_writes;
+indicator_t settings_store_indicator(void) { return stub_indicator; }
+void settings_store_set_indicator(indicator_t indicator)
+{
+    stub_indicator = indicator;
+    indicator_writes++;
+}
+
+static unsigned strokes;
+static uint32_t stroke_color;
+lv_layer_t *lv_event_get_layer(lv_event_t *event) { (void)event; return NULL; }
+void lv_draw_line_dsc_init(lv_draw_line_dsc_t *stroke) { *stroke = (lv_draw_line_dsc_t){0}; }
+void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *stroke)
+{
+    (void)layer;
+    strokes += stroke->points ? stroke->point_cnt - 1 : 1;
+    stroke_color = stroke->color.value;
+}
 
 static lv_obj_t objects[48];
 static unsigned object_count;
@@ -69,7 +90,8 @@ void lv_obj_set_style_bg_color(lv_obj_t *obj, lv_color_t color, uint32_t selecto
 }
 void lv_obj_set_style_bg_opa(lv_obj_t *obj, uint8_t opa, uint32_t selector)
 {
-    (void)obj; (void)opa; (void)selector;
+    obj->opacity = opa;
+    (void)selector;
 }
 void lv_obj_set_style_radius(lv_obj_t *obj, int radius, uint32_t selector)
 {
@@ -342,8 +364,38 @@ static void test_brightness_tap_cycles_low_medium_and_high(void)
 #endif
 }
 
+static void test_indicator_picker(void)
+{
+    assert(settings_indicator(-1) == INDICATOR_LINE);
+    assert(settings_indicator(INDICATOR_COUNT) == INDICATOR_LINE);
+    assert(settings_indicator(255) == INDICATOR_LINE);
+    lv_obj_t *screen;
+    stub_indicator = INDICATOR_WAVE;
+    create_page(&screen);
+    lv_obj_t *label = find_text("Indicator");
+    assert(label);
+    lv_obj_t *choices = label + 2;
+    assert(choices[INDICATOR_WAVE].opacity == LV_OPA_COVER);
+    const unsigned segments[] = {1, 5, 19};
+    for (indicator_t i = 0; i < INDICATOR_COUNT; i++) {
+        assert(settings_indicator(i) == i);
+        assert(choices[i].clickable);
+        fire(&choices[i], LV_EVENT_CLICKED);
+        fire(&choices[i], LV_EVENT_CLICKED);
+        assert(stub_indicator == i && indicator_writes == i + 1);
+        for (indicator_t j = 0; j < INDICATOR_COUNT; j++) {
+            assert(choices[j].opacity == (i == j ? LV_OPA_COVER : 0));
+            strokes = 0;
+            fire(&choices[j], LV_EVENT_DRAW_MAIN);
+            assert(strokes == segments[j]);
+            assert(stroke_color == (i == j ? 0 : 0xA4ADA8));
+        }
+    }
+}
+
 int main(void)
 {
+    test_indicator_picker();
     test_page_starts_hidden_and_toggles();
     test_boot_switch_saves_its_state();
     test_rotation_tap_cycles_and_shows_angle();

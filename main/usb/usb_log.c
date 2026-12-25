@@ -121,13 +121,16 @@ static bool add_display_state(cJSON *root)
     ui_debug_state_t state = {
         .boot_muted = -1, .rotation = -1, .voice_mode = -1,
         .saved_boot_muted = -1, .saved_rotation = -1, .saved_voice_mode = -1,
+        .indicator = -1, .saved_indicator = -1,
         .brightness = -1, .saved_brightness = -1,
     };
     const bool readable = ui_debug_get_state(&state);
     const int rotation = state.rotation < 0 ? -1 : state.rotation * 90;
     const int saved_rotation = state.saved_rotation < 0 ? -1 : (state.saved_rotation & 3) * 90;
+    const char *indicator_names[] = {"line", "bars", "wave"};
     const char *brightness_names[] = {"low", "medium", "high"};
     const char *options = "{\"boot_muted\":[false,true],\"rotation_degrees\":[0,90,180,270],"
+                          "\"indicator\":[\"line\",\"bars\",\"wave\"],"
                           "\"brightness\":[\"low\",\"medium\",\"high\"]"
 #if !CONFIG_VOXORB_DIAGNOSTIC_STEREO
                           ",\"mode\":[\"raw\",\"voice\"]"
@@ -157,6 +160,10 @@ static bool add_display_state(cJSON *root)
                                  : cJSON_AddStringToObject(current, "mode",
                                                            state.voice_mode ? "voice" : "raw")) &&
 #endif
+           (state.indicator < 0 ? cJSON_AddNullToObject(current, "indicator")
+                                : cJSON_AddStringToObject(current, "indicator", indicator_names[state.indicator])) &&
+           (state.saved_indicator < 0 ? cJSON_AddNullToObject(saved, "indicator")
+                                      : cJSON_AddStringToObject(saved, "indicator", indicator_names[state.saved_indicator])) &&
            (state.brightness < 0 || state.brightness > 2
                 ? cJSON_AddNullToObject(current, "brightness")
                 : cJSON_AddStringToObject(current, "brightness", brightness_names[state.brightness])) &&

@@ -17,6 +17,7 @@ static bool s_boot_muted;
 static bool s_voice_mode;
 static uint8_t s_rotation;
 static uint8_t s_brightness;
+static indicator_t s_indicator;
 static bool s_panel_cleared;
 
 // Added to the BSP by patch_bsp.cmake. Return NULL until bsp_display_start() succeeds.
@@ -54,16 +55,18 @@ static int read_u8(nvs_handle_t handle, const char *key, uint8_t fallback)
     return err == ESP_OK ? value : -1;
 }
 
-void settings_store_read_saved(int *boot_muted, int *rotation, int *voice_mode, int *brightness)
+void settings_store_read_saved(int *boot_muted, int *rotation, int *voice_mode, int *brightness, int *indicator)
 {
     nvs_handle_t handle;
     esp_err_t err = nvs_open(NAMESPACE, NVS_READONLY, &handle);
-    *boot_muted = *rotation = *voice_mode = err == ESP_ERR_NVS_NOT_FOUND ? 0 : -1;
+    *indicator = *boot_muted = *rotation = *voice_mode = err == ESP_ERR_NVS_NOT_FOUND ? 0 : -1;
     *brightness = err == ESP_ERR_NVS_NOT_FOUND ? SETTINGS_BRIGHTNESS_MEDIUM : -1;
     if (err == ESP_OK) {
         *boot_muted = read_u8(handle, "boot_muted", 0);
         *rotation = read_u8(handle, "rotation", 0);
         *voice_mode = read_u8(handle, "mode", 0);
+        const int saved_indicator = read_u8(handle, "indicator", INDICATOR_LINE);
+        *indicator = saved_indicator < 0 ? -1 : (int)settings_indicator(saved_indicator);
         const int saved_brightness = read_u8(handle, "brightness", SETTINGS_BRIGHTNESS_MEDIUM);
         *brightness = saved_brightness < 0 ? -1 : settings_brightness_preset(saved_brightness);
         nvs_close(handle);
@@ -83,8 +86,9 @@ void settings_store_init(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "NVS unavailable (%s); using defaults", esp_err_to_name(err));
     }
-    int boot_muted, rotation, voice_mode, brightness;
-    settings_store_read_saved(&boot_muted, &rotation, &voice_mode, &brightness);
+    int boot_muted, rotation, voice_mode, brightness, indicator;
+    settings_store_read_saved(&boot_muted, &rotation, &voice_mode, &brightness, &indicator);
+    s_indicator = settings_indicator(indicator);
     s_boot_muted = boot_muted > 0;
     s_voice_mode = voice_mode > 0;
     s_rotation = rotation < 0 ? 0 : rotation & 3;
@@ -97,6 +101,19 @@ void settings_store_apply_audio_mode(void)
     // Voice starts ESP-SR. Do that after USB is up so a failed start cannot keep the board from enumerating.
     audio_capture_set_mode(s_voice_mode ? AUDIO_CAPTURE_MODE_VOICE : AUDIO_CAPTURE_MODE_RAW);
 #endif
+}
+
+indicator_t settings_store_indicator(void)
+{
+    return s_indicator;
+}
+
+void settings_store_set_indicator(indicator_t indicator)
+{
+    if (s_indicator != indicator) {
+        s_indicator = indicator;
+        save_u8("indicator", indicator);
+    }
 }
 
 bool settings_store_boot_muted(void)

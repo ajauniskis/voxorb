@@ -36,7 +36,7 @@ Linux sees a standard USB microphone. ALSA and PipeWire pick it up with no drive
 ## Why it's neat
 
 - **Plug in and it works.** It's a plain USB Audio Class microphone, so there's nothing to install on the host.
-- **The screen is the control panel.** Tap the mic to mute. A level meter shows what's going out, a battery gauge shows charge, and Settings has a Raw/Voice Mode slider.
+- **The screen is the control panel.** Tap the mic to mute. Press PWR and tap an **Indicator** icon to choose Line (default), Sound bars, or Sound wave. Press PWR again to return. VoxOrb remembers your choice across restarts. The battery gauge and Raw/Voice setting work independently of the indicator.
 - **Mute from either side.** Tap the board or use the input's mute in Linux sound settings. The two stay in sync.
 - **Audible cues.** Mute changes play a short tone.
 - **Safe updates over the same cable.** Firmware updates are signed. Each update goes to the spare slot, and if the new build fails to start, the board rolls back to the previous one.

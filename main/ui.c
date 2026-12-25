@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "audio_capture.h"
 #include "battery.h"
@@ -42,6 +43,9 @@ static lv_obj_t *s_stream_wave_left;
 static lv_obj_t *s_stream_wave_right;
 static lv_obj_t *s_waiting_for_host;
 static lv_obj_t *s_meter;
+static lv_obj_t *s_visualizer;
+static uint8_t s_levels[16];
+static int s_phase;
 static lv_obj_t *s_battery_fill;
 static lv_obj_t *s_battery_slash;
 static lv_obj_t *s_battery_bolt;
@@ -86,19 +90,75 @@ static void update_mic(bool muted, bool streaming)
     }
 }
 
+static void draw_visualizer(lv_event_t *event)
+{
+    lv_area_t area;
+    lv_obj_get_coords(s_visualizer, &area);
+    lv_layer_t *layer = lv_event_get_layer(event);
+    const int y = area.y1 + 34;
+    lv_draw_line_dsc_t stroke;
+    lv_draw_line_dsc_init(&stroke);
+    stroke.round_start = stroke.round_end = true;
+    if (settings_store_indicator() == INDICATOR_BARS) {
+        stroke.width = 8;
+        for (size_t i = 0; i < sizeof(s_levels); i++) {
+            const int x = area.x1 + 4 + 14 * i;
+            const int half = 1 + 27 * s_levels[i] / METER_WIDTH;
+            stroke.color = lv_color_hex(s_levels[i] ? COLOR_STREAMING : COLOR_METER_TRACK);
+            stroke.p1 = (lv_point_precise_t){x, y - half};
+            stroke.p2 = (lv_point_precise_t){x, y + half};
+            lv_draw_line(layer, &stroke);
+        }
+        return;
+    }
+
+    // Four cycles with tapered ends. The same peak drives all three styles.
+    const int level = lv_bar_get_value(s_meter);
+    lv_point_precise_t points[61];
+    for (int i = 0; i <= 60; i++) {
+        const int amplitude = 31 * level * lv_trigo_sin(i * 3) / (METER_WIDTH * LV_TRIGO_SIN_MAX);
+        points[i].x = area.x1 + 3 + i * (METER_WIDTH - 6) / 60;
+        points[i].y = y - amplitude * lv_trigo_sin(i * 24 + s_phase) / LV_TRIGO_SIN_MAX;
+    }
+    stroke.points = points;
+    stroke.point_cnt = 61;
+    stroke.width = 5;
+    stroke.color = lv_color_hex(level ? COLOR_STREAMING : COLOR_METER_TRACK);
+    lv_draw_line(layer, &stroke);
+}
+
 static void update_meter(screen_view_t view)
 {
-    if (view.clear_meter) {
+    static indicator_t previous = INDICATOR_COUNT;
+    const indicator_t style = settings_store_indicator();
+    if (style != previous) {
+        lv_obj_set_hidden(s_meter, style != INDICATOR_LINE);
+        lv_obj_set_hidden(s_visualizer, style == INDICATOR_LINE);
+        lv_obj_invalidate(s_visualizer);
+        previous = style;
+    }
+    static bool has_samples;
+    if (view.clear_meter && has_samples) {
+        memset(s_levels, 0, sizeof(s_levels));
         lv_bar_set_value(s_meter, 0, LV_ANIM_OFF);
+        lv_obj_invalidate(s_visualizer);
+        has_samples = false;
     }
     if (!view.show_meter) {
         return;
     }
 
+    has_samples = true;
     // A peak of 130 is just below -48 dBFS for signed 16-bit PCM.
     const int width = view.peak <= 130 ? 0 :
         (int)ceilf(METER_WIDTH * (1.0f + 20.0f / 48.0f * log10f(view.peak / 32768.0f)));
     lv_bar_set_value(s_meter, width, LV_ANIM_OFF);
+    memmove(s_levels, s_levels + 1, sizeof(s_levels) - 1);
+    s_levels[sizeof(s_levels) - 1] = width;
+    s_phase = (s_phase + 32) % 360;
+    if (style != INDICATOR_LINE) {
+        lv_obj_invalidate(s_visualizer);
+    }
 }
 
 static void update_battery(bool force)
@@ -238,7 +298,8 @@ bool ui_debug_get_state(ui_debug_state_t *state)
         .rotation = settings_store_rotation(),
     };
     settings_store_read_saved(&state->saved_boot_muted, &state->saved_rotation, &state->saved_voice_mode,
-                              &state->saved_brightness);
+                              &state->saved_brightness, &state->saved_indicator);
+    state->indicator = settings_store_indicator();
     state->brightness = settings_store_brightness();
     state->voice_mode = audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE;
     if (s_main_screen) {
@@ -536,11 +597,18 @@ void ui_start(void)
     lv_label_set_text_static(s_waiting_for_host, "Waiting for host mute");
     lv_obj_set_style_text_color(s_waiting_for_host, lv_color_hex(COLOR_IDLE), 0);
     lv_obj_set_style_text_font(s_waiting_for_host, &lv_font_montserrat_18, 0);
-    lv_obj_align(s_waiting_for_host, LV_ALIGN_TOP_MID, 0, 332);
+    lv_obj_align(s_waiting_for_host, LV_ALIGN_TOP_MID, 0, 318);
     s_meter = create_bar(s_main_screen, METER_WIDTH, 10, LV_RADIUS_CIRCLE,
                          lv_color_hex(COLOR_METER_TRACK), lv_color_hex(COLOR_STREAMING));
     lv_bar_set_range(s_meter, 0, METER_WIDTH);
     lv_obj_align(s_meter, LV_ALIGN_TOP_MID, 0, 372);
+    s_visualizer = lv_obj_create(s_main_screen);
+    lv_obj_remove_style_all(s_visualizer);
+    lv_obj_set_clickable(s_visualizer, false);
+    lv_obj_set_scrollable(s_visualizer, false);
+    lv_obj_set_size(s_visualizer, METER_WIDTH, 68);
+    lv_obj_align(s_visualizer, LV_ALIGN_TOP_MID, 0, 343);
+    lv_obj_add_event_cb(s_visualizer, draw_visualizer, LV_EVENT_DRAW_MAIN, NULL);
     s_no_host = create_no_host_message(screen);
 #if CONFIG_VOXORB_USB_CDC_LOG
     s_debug_pointer = lv_indev_create();
