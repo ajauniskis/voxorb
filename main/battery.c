@@ -29,6 +29,7 @@ static const battery_status_t unknown = {
 };
 static _Atomic(battery_status_t) latest = { .percent = BATTERY_UNKNOWN, .present = -1, .charging = -1, .vbus_good = -1 };
 static _Atomic bool power_key_pressed;
+static _Atomic bool refresh_requested;
 
 // The PMIC latches the press until we clear it, so a 100 ms poll can't miss a click.
 static void poll_power_key(i2c_master_dev_handle_t pmic)
@@ -78,10 +79,10 @@ static battery_status_t read_status(i2c_master_dev_handle_t pmic)
     const unsigned power_state = (status[1] >> AXP2101_POWER_STATE_SHIFT) & 3;
     if (power_state <= AXP2101_DISCHARGING) {
         sample.charging = power_state == AXP2101_CHARGING;
-        if (i2c_master_transmit_receive(pmic, &percent_reg, 1, &percent, 1, AXP2101_TIMEOUT_MS) == ESP_OK &&
-            percent <= 100) {
-            sample.percent = percent;
-        }
+    }
+    if (i2c_master_transmit_receive(pmic, &percent_reg, 1, &percent, 1, AXP2101_TIMEOUT_MS) == ESP_OK &&
+        percent <= 100) {
+        sample.percent = percent;
     }
     return sample;
 }
@@ -92,7 +93,7 @@ static void poll_battery(void *arg)
     TickType_t last_poll = xTaskGetTickCount();
     for (unsigned tick = 0;; ++tick) {
         poll_power_key(pmic);
-        if (tick % 10 == 0) {
+        if (tick % 10 == 0 || atomic_exchange_explicit(&refresh_requested, false, memory_order_relaxed)) {
             const battery_status_t status = read_status(pmic);
 #if CONFIG_VOXORB_USB_CDC_LOG
             const battery_status_t previous = battery_status();
@@ -135,6 +136,11 @@ void battery_start(void)
 battery_status_t battery_status(void)
 {
     return atomic_load_explicit(&latest, memory_order_relaxed);
+}
+
+void battery_request_refresh(void)
+{
+    atomic_store_explicit(&refresh_requested, true, memory_order_relaxed);
 }
 
 bool battery_power_key_pressed(void)
