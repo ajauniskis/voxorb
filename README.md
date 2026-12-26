@@ -22,7 +22,9 @@
   <a href="docs/development.md">Build and test</a>
 </p>
 
-**“Am I muted?”** One glance at your desk tells you. The round display shows when an app is using your mic, how loud you sound, and whether you’re muted. Tap to mute or unmute without switching windows.
+**Dictate a thought. Jump on a call. Record a quick idea.**
+
+VoxOrb puts a tiny USB microphone on your desk with a round AMOLED touchscreen that brings your voice to life. See your audio levels, switch between recording modes, and control your mic with a tap.
 
 VoxOrb is open-source firmware that turns the **Waveshare ESP32-S3-Touch-AMOLED-1.75C** into a **48 kHz, 16-bit mono** USB microphone for Linux.
 
