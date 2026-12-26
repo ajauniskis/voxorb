@@ -57,7 +57,7 @@ def test_generated_uac(directory):
         print(f"Running generated UAC test ({channels} channels)", flush=True)
         binary = directory / f"uac-{channels}"
         subprocess.run(
-            ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
              "-I", "tests/host", "-I", "main", "-I", "main/usb", "-I", str(directory),
              "-I", str(descriptor_dir), "-DCONFIG_UAC_SPEAKER_CHANNEL_NUM=0",
              f"-DCONFIG_UAC_MIC_CHANNEL_NUM={channels}",
@@ -80,7 +80,7 @@ def main():
                     print(f"Running C test {variant}", flush=True)
                     binary = Path(directory) / variant
                     subprocess.run(
-                        ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
                          "-I", "tests/host", "-I", "main", "-I", "main/usb", "-I", directory,
                          *flags, *sources, f"tests/{name}_test.c", "-o", str(binary)],
                         cwd=ROOT, check=True,

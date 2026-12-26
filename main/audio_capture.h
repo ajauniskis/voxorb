@@ -36,9 +36,11 @@ typedef enum {
 
 // Reads mono PCM at the selected volume, saturates to S16, and zero-fills underruns. Returns frames copied.
 size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us);
-// Requests Raw or Voice. Returns whether Voice is running after the request.
+// Requests Raw or Voice. Returns whether the request succeeded.
 bool audio_capture_set_mode(audio_capture_mode_t mode);
 audio_capture_mode_t audio_capture_mode(void);
+// Runs Voice recovery from the audio control loop. May wait for workers to exit.
+void audio_capture_maintain(int64_t now_us);
 // Reads interleaved PCM slot samples with no downmix or digital gain. Returns frames copied.
 size_t audio_capture_read_stereo(int16_t *samples, size_t count, int64_t pull_us);
 typedef enum {

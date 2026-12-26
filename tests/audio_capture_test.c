@@ -169,8 +169,11 @@ static void test_voice_volume_applies_to_queued_samples(void)
     audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 11000000);
     audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 11000001);
     assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
-    submit_current(input, 3);
+    submit_current(input, 2);
+    voice_test_step(11000002, NULL, NULL);
     assert(audio_capture_read_mono(mono, 2, 11000002) == 0);
+    submit_current(&input[2], 1);
+    voice_test_step(11000003, NULL, NULL);
     assert(audio_capture_read_mono(mono, 1, 11000003) == 1);
     assert(mono[0] == INT16_MAX);
     assert(audio_capture_set_volume(-20 * 256));
@@ -221,6 +224,7 @@ static void test_voice_mono_from_slot0(void);
 static void test_voice_mute_zeros(void);
 static void test_voice_failure_falls_back_to_raw(void);
 static void test_voice_runtime_fallback_reads_raw(void);
+static void test_voice_stall_falls_back_to_raw(void);
 static void test_voice_usb_reselect_drops_leftovers(void);
 static void test_voice_mute_drops_leftovers(void);
 static void test_voice_usb_underrun_counts_zero_fill(void);
@@ -312,6 +316,7 @@ int main(void)
     test_voice_mute_zeros();
     test_voice_failure_falls_back_to_raw();
     test_voice_runtime_fallback_reads_raw();
+    test_voice_stall_falls_back_to_raw();
     test_voice_usb_reselect_drops_leftovers();
     test_voice_mute_drops_leftovers();
     test_voice_usb_underrun_counts_zero_fill();
@@ -334,6 +339,7 @@ static void test_voice_mono_from_slot0(void)
     assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
     assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE);
     submit_current(input, 3);
+    voice_test_step(7000002, NULL, NULL);
     assert(audio_capture_read_mono(mono, 3, 7000002) == 3);
     assert(mono[0] == 1200 && mono[1] == 1200 && mono[2] == 1200);
 
@@ -341,6 +347,7 @@ static void test_voice_mono_from_slot0(void)
     const audio_capture_frame_t next[] = {{{150, 0}}, {{150, 0}}, {{150, 0}}};
     int16_t later[3];
     submit_current(next, 3);
+    voice_test_step(7000003, NULL, NULL);
     assert(audio_capture_read_mono(later, 3, 7000003) == 3);
     assert(later[0] == 1200);
     assert(later[1] == 1000 && later[2] == 800);
@@ -357,6 +364,7 @@ static void test_voice_mute_zeros(void)
     audio_capture_set_muted(false);
     assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
     submit_current(input, 3);
+    voice_test_step(8000002, NULL, NULL);
     assert(audio_capture_set_muted(true));
     assert(audio_capture_read_mono(mono, 3, 8000002) == 0);
     assert(mono[0] == 0 && mono[1] == 0 && mono[2] == 0);
@@ -395,14 +403,53 @@ static void test_voice_runtime_fallback_reads_raw(void)
     assert(audio_capture_set_volume(-20 * 256));
     assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
     assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE);
+    submit_current(input, 3);
     voice_test_fail_runtime();
-    voice_poll();
+    voice_test_step(9100002, NULL, NULL);
+    audio_capture_maintain(9100002);
     assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_RAW);
     submit_current(input, 3);
     assert(audio_capture_read_mono(mono, 3, 9100002) == 3);
     assert(mono[0] == 60 && mono[1] == 60 && mono[2] == 60);
     assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
     assert(audio_capture_set_volume(0));
+}
+
+static void test_voice_stall_falls_back_to_raw(void)
+{
+    const audio_capture_frame_t input[] = {{{300, 0}}, {{300, 0}}, {{300, 0}}};
+    int16_t mono[3];
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 14000000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 14000001);
+    audio_capture_set_muted(true);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    assert(audio_capture_read_mono(mono, 3, 14000002) == 0);
+    audio_capture_maintain(14000002);
+    assert(audio_capture_read_mono(mono, 3, 15000000) == 0);
+    audio_capture_maintain(15000000);
+    assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE);
+
+    audio_capture_set_muted(false);
+    assert(audio_capture_read_mono(mono, 3, 15000001) == 0);
+    audio_capture_maintain(15000001);
+    assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE);
+    assert(audio_capture_read_mono(mono, 3, 15500001) == 0);
+    audio_capture_maintain(15500001);
+    assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE);
+    audio_capture_maintain(15500002);
+    assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_RAW);
+
+    submit_current(input, 3);
+    assert(audio_capture_read_mono(mono, 3, 15500003) == 3);
+    assert(mono[0] == 600 && mono[1] == 600 && mono[2] == 600);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+}
+
+static void reselect_voice_stream(void)
+{
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_DESELECTED, 9200003);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 9200004);
 }
 
 static void test_voice_usb_reselect_drops_leftovers(void)
@@ -416,15 +463,20 @@ static void test_voice_usb_reselect_drops_leftovers(void)
     audio_capture_set_muted(false);
     assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
     submit_current(first, 3);
-    // One USB sample cannot finish a 3-frame Voice window, so the slot-0 sample stays pending.
-    assert(audio_capture_read_mono(mono, 1, 9200002) == 0);
-
-    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_DESELECTED, 9200003);
-    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 9200004);
+    // The worker has read the old block but has yet to put it into the engine.
+    voice_test_step(9200002, reselect_voice_stream, NULL);
+    assert(audio_capture_read_mono(mono, 3, 9200005) == 0);
     submit_current(next, 3);
-    assert(audio_capture_read_mono(mono, 3, 9200005) == 3);
+    voice_test_step(9200006, NULL, NULL);
+    assert(audio_capture_read_mono(mono, 3, 9200006) == 3);
     assert(mono[0] == 120 && mono[1] == 120 && mono[2] == 120);
     assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+}
+
+static void toggle_voice_mute(void)
+{
+    assert(audio_capture_set_muted(true));
+    assert(audio_capture_set_muted(false));
 }
 
 static void test_voice_mute_drops_leftovers(void)
@@ -438,11 +490,15 @@ static void test_voice_mute_drops_leftovers(void)
     audio_capture_set_muted(false);
     assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
     submit_current(first, 3);
-    assert(audio_capture_read_mono(mono, 1, 9300002) == 0);
-    assert(audio_capture_set_muted(true));
-    assert(audio_capture_set_muted(false));
+    // The engine has returned audio, but it belongs to the pre-Mute capture.
+    voice_test_step(9300002, NULL, toggle_voice_mute);
+    assert(audio_capture_read_mono(mono, 3, 9300003) == 0);
+    submit_current(first, 1);
+    voice_test_step(9300004, NULL, NULL);
+    toggle_voice_mute();
     submit_current(next, 3);
-    assert(audio_capture_read_mono(mono, 3, 9300003) == 3);
+    voice_test_step(9300005, NULL, NULL);
+    assert(audio_capture_read_mono(mono, 3, 9300005) == 3);
     assert(mono[0] == 120 && mono[1] == 120 && mono[2] == 120);
     assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
 }
