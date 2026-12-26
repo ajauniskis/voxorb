@@ -51,9 +51,10 @@ static void toggle_settings(screen_policy_t *policy, int64_t now_us, bool host_r
     }
 }
 
-void screen_policy_power(screen_policy_t *policy, int64_t now_us, bool host_ready)
+bool screen_policy_power(screen_policy_t *policy, int64_t now_us, bool host_ready)
 {
     toggle_settings(policy, now_us, host_ready);
+    return policy->settings_open;
 }
 
 void screen_policy_tap(screen_policy_t *policy, int64_t now_us, bool host_ready)
@@ -71,14 +72,32 @@ void screen_policy_tap(screen_policy_t *policy, int64_t now_us, bool host_ready)
         // The microphone screen is still visible, so this tap may also mute.
         restore_visible_brightness(policy, now_us);
     }
+    // LVGL can refresh on SHORT_CLICKED before dispatching CLICKED for the same tap.
+    policy->wake_tap_pending = policy->consume_wake_tap;
 }
 
-screen_view_t screen_policy_refresh(screen_policy_t *policy, int64_t now_us, bool host_ready,
-                                    bool touch_down, uint32_t activity_age_ms,
-                                    audio_capture_meter_t meter)
+bool screen_policy_can_mute(const screen_policy_t *policy)
 {
+    return policy->shown_screen == SCREEN_MICROPHONE && !policy->consume_wake_tap;
+}
+
+screen_panel_action_t screen_policy_first_frame(screen_policy_t *policy)
+{
+    if (policy->first_frame_ready) {
+        return SCREEN_PANEL_UNCHANGED;
+    }
+    policy->first_frame_ready = true;
+    return policy->panel_level;
+}
+
+screen_view_t screen_policy_refresh(screen_policy_t *policy, screen_observation_t observation)
+{
+    const int64_t now_us = observation.now_us;
+    const bool host_ready = observation.host_ready;
+    const bool touch_down = observation.touch_down;
+    const audio_capture_meter_t meter = observation.meter;
     const bool streaming = host_ready && meter.streaming;
-    const int64_t observed_activity_us = now_us - (int64_t)activity_age_ms * 1000;
+    const int64_t observed_activity_us = now_us - (int64_t)observation.activity_age_ms * 1000;
 
     if (policy->settings_open) {
         // The display also observes short taps that can fall between refreshes.
@@ -150,7 +169,7 @@ screen_view_t screen_policy_refresh(screen_policy_t *policy, int64_t now_us, boo
                 policy->touch_was_down = touch_down;
             }
             // Keep the wake tap consumed through release so the click cannot mute.
-            if (policy->consume_wake_tap && !touch_down && !wake_tap_released) {
+            if (!touch_down && !wake_tap_released && !policy->wake_tap_pending) {
                 policy->consume_wake_tap = false;
             }
             if (!policy->idle_blanked &&
@@ -162,15 +181,28 @@ screen_view_t screen_policy_refresh(screen_policy_t *policy, int64_t now_us, boo
     } else if (!policy->settings_open) {
         policy->touch_was_down = touch_down;
     }
+    policy->wake_tap_pending = false;
 
     screen_view_t view = {
         .screen = policy->settings_open ? SCREEN_SETTINGS :
                   host_ready ? (policy->idle_blanked ? SCREEN_BLANK : SCREEN_MICROPHONE) :
                   now_us < policy->no_host_until_us ? SCREEN_NO_HOST : SCREEN_BLANK,
         .streaming = streaming,
-        .consume_wake_tap = policy->consume_wake_tap,
+        .panel_action = SCREEN_PANEL_UNCHANGED,
     };
     view.dimmed = policy->dimmed && view.screen == SCREEN_MICROPHONE;
+    view.refresh_battery = policy->shown_screen == SCREEN_BLANK && view.screen != SCREEN_BLANK;
+    const screen_panel_action_t level = view.screen == SCREEN_BLANK ? SCREEN_PANEL_BLANK :
+                                        view.dimmed ? SCREEN_PANEL_DIMMED : SCREEN_PANEL_SELECTED;
+    if (policy->first_frame_ready &&
+        (level != policy->panel_level ||
+         (level != SCREEN_PANEL_BLANK && observation.brightness != policy->brightness))) {
+        view.panel_action = level;
+    }
+    policy->shown_screen = view.screen;
+    policy->panel_level = level;
+    policy->brightness = observation.brightness;
+
     const bool meter_enabled = view.streaming && !meter.muted;
     if (!meter_enabled || meter.peak_generation != policy->peak_generation) {
         view.clear_meter = true;
