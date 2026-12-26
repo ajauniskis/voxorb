@@ -19,64 +19,47 @@
   <a href="INSTALL.md"><strong>Install VoxOrb</strong></a> ·
   <a href="https://github.com/ajauniskis/voxorb/releases/latest">Download firmware</a> ·
   <a href="#on-device-controls">Controls</a> ·
-  <a href="#build-and-test">Build and test</a>
+  <a href="docs/development.md">Build and test</a>
 </p>
 
-VoxOrb turns the **Waveshare ESP32-S3-Touch-AMOLED-1.75C** into a **48 kHz, 16-bit mono** USB microphone. Once flashed, it works with ALSA and PipeWire through the standard Linux USB Audio driver. You can take calls, record speech, or dictate without a companion app or background service.
+VoxOrb turns the **Waveshare ESP32-S3-Touch-AMOLED-1.75C** into a **48 kHz, 16-bit mono** USB microphone. Use it for calls, dictation, or recording on Linux.
 
-## Get started
+## Why VoxOrb?
 
-Grab the board, a USB **data** cable, and a Linux computer. You can install a release without setting up ESP-IDF.
-
-| What you’re doing | File from the [latest release](https://github.com/ajauniskis/voxorb/releases/latest) | Instructions |
-| --- | --- | --- |
-| First install, migration from single-slot firmware, or recovery | `voxorb-<version>-boot.bin` | [Flash with BOOT](INSTALL.md#install-manually-on-linux) |
-| Updating a two-slot installation | `voxorb-<version>-app.bin` | [Update over USB](INSTALL.md#update-over-usb-on-linux) |
-
-Flashing with BOOT replaces the firmware on the board. For routine updates, VoxOrb verifies the signed app and writes it to the spare slot. If the new app fails to confirm startup, the board rolls back.
-
-After flashing, reconnect with **BOOT** released. Select **VoxOrb** in Linux sound settings, check that the mic is unmuted, and [record a five-second test](INSTALL.md#5-test-the-microphone). Use your computer’s speakers or headphones for playback. VoxOrb provides USB input only.
-
-## On-device controls
+- **Plug in and talk.** ALSA and PipeWire pick it up without extra drivers or a companion app.
+- **Mute from either side.** Tap the mic or use Linux sound settings. Both stay in sync.
+- **See when an app is listening.** Side waves show an active stream, even while muted.
+- **Cut background noise.** Switch to Voice mid-call for on-device noise suppression.
+- **Update over the same cable.** [Signed USB updates](INSTALL.md#update-over-usb-on-linux) roll back automatically if startup fails.
 
 <p align="center">
   <img src="docs/voxorb-states.svg" width="760" alt="Three round VoxOrb screens: a green microphone with side waves for streaming, a gray one for idle, and a red-slashed one for muted">
 </p>
 
-**Tap the mic** to mute or unmute. A short tone confirms the change. The board and Linux share the same mute state, and you can adjust input volume in Linux.
+## Get started
 
-**Watch the side waves** to see when an app is drawing audio. They stay visible even when muted. A red slash means the mic is muted, and the level indicator responds to your voice while streaming unmuted.
+1. Connect the board to a Linux computer with a USB data cable.
+2. [Flash the latest BOOT image](INSTALL.md#install-manually-on-linux). This replaces the existing firmware.
+3. Reconnect with **BOOT** released, select **VoxOrb** as your input, and [record a test](INSTALL.md#5-test-the-microphone).
 
-**Press PWR** to open or close Settings. VoxOrb remembers your choices across restarts.
+## On-device controls
 
-| Setting | What it does |
+Press **PWR** to open or close Settings. VoxOrb remembers your choices.
+
+| Setting | Options |
 | --- | --- |
-| **Mode** | Switch between **Raw** and **Voice** while recording. |
-| **Indicator** | Pick **Line** (default), **Sound bars**, or **Sound wave**. |
-| **Boot muted** | Stay muted after connecting until you tap the mic, even if Linux requests an unmute. |
-| **Brightness** | Choose **Low**, **Medium** (default), or **High**. |
-| **Rotation** | Rotate the display and touch controls in 90° steps. |
+| **Mode** | **Raw** averages both mics. **Voice** uses one mic with WebRTC noise suppression. |
+| **Indicator** | Line, Sound bars, or Sound wave |
+| **Boot muted** | Stay muted until you tap the mic, even if Linux requests an unmute. |
+| **Brightness** | Low, Medium, or High |
+| **Rotation** | Turn the screen and touch controls in 90° steps. |
 
-<p align="center">
-  <img width="24%" alt="Line audio level indicator on the VoxOrb microphone screen" src="https://github.com/user-attachments/assets/54094b49-c69a-4a14-890a-f041a59606a6">
-  <img width="24%" alt="Sound bars audio level indicator" src="https://github.com/user-attachments/assets/fc4761bf-685f-4606-ab24-48409506cea7">
-  <img width="24%" alt="Sound wave audio level indicator" src="https://github.com/user-attachments/assets/8b66002e-405f-408b-8121-946179f6b375">
-  <br>
-  <sub>Line · Sound bars · Sound wave</sub>
-</p>
+The screen dims after 30 seconds of streaming without touch and goes dark after a minute idle. The first tap on a dark screen only wakes it.
 
-During a stream, the display dims after 30 seconds without touch. After a minute connected but idle, it goes dark. **The first tap wakes a dark screen without changing mute.** Starting a stream also wakes it.
+<details>
+<summary><strong>Build and test</strong></summary>
 
-## Raw or Voice?
-
-- **Raw** averages both built-in microphones into one channel. Start here to hear the room as the mics pick it up.
-- **Voice** uses one microphone channel and runs WebRTC noise suppression on the board, with automatic gain control off. Try it around steady background noise. If processing stalls or can’t start, VoxOrb falls back to Raw.
-
-Both modes keep the same USB format. Check the screen for the mode actually running. For dictation, try the same phrase in both modes. Voice hasn’t been shown to improve transcription accuracy.
-
-## Build and test
-
-Install [ESP-IDF v5.5.6](.agents/esp-idf.md) and [uv](https://docs.astral.sh/uv/), then run the project CLI. The build pins the official Waveshare BSP to **3.0.1**.
+Install [ESP-IDF v5.5.6](.agents/esp-idf.md) and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone https://github.com/ajauniskis/voxorb.git
@@ -86,10 +69,10 @@ uv run --locked voxorb build dev
 uv run --locked voxorb qemu
 ```
 
-The development build includes USB serial logs. QEMU checks startup. Testing USB audio requires a physical board.
+QEMU checks startup. USB audio tests need a physical board.
 
 [Development guide](docs/development.md) · [CLI reference](.agents/host-tools.md) · [Audio measurements](docs/raw-audio-baseline.md) · [Signed releases](docs/signed-release.md)
 
-Found a bug? [Open an issue](https://github.com/ajauniskis/voxorb/issues/new) with your board revision, firmware version, and Linux distribution.
+</details>
 
-[MIT license](LICENSE) · Maintained by [@ajauniskis](https://github.com/ajauniskis)
+[Report a bug](https://github.com/ajauniskis/voxorb/issues/new) · [MIT license](LICENSE) · [@ajauniskis](https://github.com/ajauniskis)
