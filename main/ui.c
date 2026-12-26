@@ -53,12 +53,9 @@ static lv_obj_t *s_audio_mode;
 static lv_obj_t *s_battery_numbers[sizeof(battery_text_offsets) / sizeof(battery_text_offsets[0])];
 static lv_obj_t *s_no_host;
 static screen_policy_t s_policy;
-static screen_t s_rendered_screen;
-static bool s_settings_rendered;
-static bool s_panel_lit;
-static bool s_panel_dimmed;
-static bool s_consume_wake_tap;
 #if CONFIG_VOXORB_USB_CDC_LOG
+static screen_t s_rendered_screen;
+static bool s_panel_dimmed;
 static const char *s_displayed_mic_mode;
 #endif
 
@@ -190,53 +187,49 @@ static void update_battery(bool force)
     previous = status;
 }
 
+static void apply_panel_action(screen_panel_action_t action)
+{
+    if (action == SCREEN_PANEL_UNCHANGED) {
+        return;
+    }
+    const uint8_t preset = settings_store_brightness();
+    const int percent = action == SCREEN_PANEL_BLANK ? 0 :
+                        action == SCREEN_PANEL_DIMMED ? settings_dim_percent(preset) :
+                        settings_brightness_percent(preset);
+    if (bsp_display_brightness_set(percent) != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to set display brightness to %d%%", percent);
+    }
+}
+
 static void update_screen(void)
 {
-    // A bus reset clears TinyUSB's mounted state without an unmount callback.
-    const bool host_ready = usb_host_ready();
     const int64_t now = esp_timer_get_time();
-    const audio_capture_meter_t meter = audio_capture_meter(now);
     lv_display_t *display = lv_obj_get_display(s_main_screen);
     lv_indev_t *touch = bsp_display_get_input_dev();
-    const bool touch_down = touch && lv_indev_get_state(touch) == LV_INDEV_STATE_PRESSED;
-    const screen_view_t view = screen_policy_refresh(&s_policy, now, host_ready, touch_down,
-                                                     lv_display_get_inactive_time(display), meter);
+    const screen_observation_t observation = {
+        .now_us = now,
+        .host_ready = usb_host_ready(),
+        .touch_down = touch && lv_indev_get_state(touch) == LV_INDEV_STATE_PRESSED,
+        .activity_age_ms = lv_display_get_inactive_time(display),
+        .brightness = settings_store_brightness(),
+        .meter = audio_capture_meter(now),
+    };
+    const screen_view_t view = screen_policy_refresh(&s_policy, observation);
+#if CONFIG_VOXORB_USB_CDC_LOG
     s_rendered_screen = view.screen;
-    s_consume_wake_tap = view.consume_wake_tap;
     s_panel_dimmed = view.dimmed;
-    // Keep the panel dark until the first frame, then blank, dim, or restore the saved preset.
-    static screen_t lit_screen = SCREEN_BLANK;
-    static bool lit_dimmed;
-    if (s_panel_lit && view.screen == SCREEN_BLANK && lit_screen != SCREEN_BLANK) {
-        settings_store_blank_display();
-    } else if (s_panel_lit && view.screen != SCREEN_BLANK &&
-               (lit_screen == SCREEN_BLANK || view.dimmed != lit_dimmed)) {
-        if (view.dimmed) {
-            settings_store_apply_dim_brightness();
-        } else {
-            settings_store_apply_brightness();
-        }
-    }
-    lit_screen = view.screen;
-    lit_dimmed = view.dimmed;
-    const bool settings_visible = view.screen == SCREEN_SETTINGS;
-    if (settings_visible != s_settings_rendered) {
-        settings_page_set_visible(settings_visible);
-        s_settings_rendered = settings_visible;
-    }
+#endif
+    apply_panel_action(view.panel_action);
+    settings_page_set_visible(view.screen == SCREEN_SETTINGS);
     lv_obj_set_hidden(s_main_screen, view.screen != SCREEN_MICROPHONE && view.screen != SCREEN_SETTINGS);
     lv_obj_set_hidden(s_no_host, view.screen != SCREEN_NO_HOST);
     lv_obj_set_hidden(s_waiting_for_host, !mic_mute_is_waiting());
-    update_mic(meter.muted, view.streaming);
+    update_mic(observation.meter.muted, view.streaming);
     update_meter(view);
-    // After connected idle the panel was dark, so redraw the latest sample and ask for a fresh one.
-    static screen_t previous_screen = SCREEN_BLANK;
-    const bool woke = previous_screen == SCREEN_BLANK && view.screen != SCREEN_BLANK;
-    previous_screen = view.screen;
-    if (woke) {
+    if (view.refresh_battery) {
         battery_request_refresh();
     }
-    update_battery(woke);
+    update_battery(view.refresh_battery);
     lv_label_set_text_static(s_audio_mode,
                              audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE ? "Voice" : "Raw");
 }
@@ -245,21 +238,12 @@ static void light_first_frame(lv_event_t *event)
 {
     lv_display_t *display = lv_event_get_current_target(event);
     lv_display_remove_event_cb_with_user_data(display, light_first_frame, NULL);
-    if (s_rendered_screen == SCREEN_BLANK) {
-        settings_store_blank_display();
-        s_panel_dimmed = false;
-    } else if (s_panel_dimmed) {
-        settings_store_apply_dim_brightness();
-    } else {
-        settings_store_apply_brightness();
-    }
-    s_panel_lit = true;
+    apply_panel_action(screen_policy_first_frame(&s_policy));
 }
 
 static void toggle_settings(void)
 {
-    screen_policy_power(&s_policy, esp_timer_get_time(), usb_host_ready());
-    if (s_policy.settings_open) {
+    if (screen_policy_power(&s_policy, esp_timer_get_time(), usb_host_ready())) {
         lv_display_trigger_activity(lv_obj_get_display(s_main_screen));
     }
 }
@@ -392,13 +376,12 @@ bool ui_debug_snapshot(lv_draw_buf_t *image)
 static void mute_button_event(lv_event_t *event)
 {
     (void)event;
-    if (s_consume_wake_tap || s_rendered_screen != SCREEN_MICROPHONE) {
-        return;
+    if (screen_policy_can_mute(&s_policy)) {
+        mic_mute_toggle();
     }
-    mic_mute_toggle();
 }
 
-static void no_host_tap_event(lv_event_t *event)
+static void screen_tap_event(lv_event_t *event)
 {
     (void)event;
     screen_policy_tap(&s_policy, esp_timer_get_time(), usb_host_ready());
@@ -499,7 +482,7 @@ static void create_mic_button(lv_obj_t *screen)
     lv_obj_center(button);
     lv_obj_add_event_cb(button, mute_button_event, LV_EVENT_CLICKED, NULL);
     // A tap can still reach the mic button if USB went inactive during the press.
-    lv_obj_add_event_cb(button, no_host_tap_event, LV_EVENT_SHORT_CLICKED, NULL);
+    lv_obj_add_event_cb(button, screen_tap_event, LV_EVENT_SHORT_CLICKED, NULL);
 
     const lv_color_t idle = lv_color_hex(COLOR_IDLE);
     s_mic_capsule = icon_rect(button, 46, 87, 0, -27, LV_RADIUS_CIRCLE, idle);
@@ -583,7 +566,7 @@ void ui_start(void)
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
     lv_obj_set_scrollable(screen, false);
     lv_obj_set_clickable(screen, true);
-    lv_obj_add_event_cb(screen, no_host_tap_event, LV_EVENT_SHORT_CLICKED, NULL);
+    lv_obj_add_event_cb(screen, screen_tap_event, LV_EVENT_SHORT_CLICKED, NULL);
 
     s_main_screen = lv_obj_create(screen);
     lv_obj_remove_style_all(s_main_screen);

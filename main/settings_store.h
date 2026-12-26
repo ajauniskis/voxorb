@@ -81,14 +81,8 @@ void settings_store_set_rotation(uint8_t quarter_turns);
 // Applies the saved rotation to the panel and touch. Call with the display started.
 void settings_store_apply_display(void);
 uint8_t settings_store_brightness(void);
-// Saves the Low/Medium/High preset and applies it to the panel.
+// Saves the Low/Medium/High preset for the display to apply.
 void settings_store_set_brightness(uint8_t preset);
-// Applies the selected normal brightness. Call with the display started.
-void settings_store_apply_brightness(void);
-// Dims to the readable streaming level without changing the saved preset.
-void settings_store_apply_dim_brightness(void);
-// Sets panel brightness to zero without changing the saved preset.
-void settings_store_blank_display(void);
 
 // Effective boot preferences in NVS (including defaults), or -1 on a read error.
 void settings_store_read_saved(int *boot_muted, int *rotation, int *voice_mode, int *brightness, int *indicator);

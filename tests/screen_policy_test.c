@@ -6,7 +6,13 @@
 static screen_view_t refresh(screen_policy_t *policy, int64_t now, bool host, bool touch,
                              uint32_t idle_ms, audio_capture_meter_t meter)
 {
-    return screen_policy_refresh(policy, now, host, touch, idle_ms, meter);
+    return screen_policy_refresh(policy, (screen_observation_t){
+        .now_us = now,
+        .host_ready = host,
+        .touch_down = touch,
+        .activity_age_ms = idle_ms,
+        .meter = meter,
+    });
 }
 
 static void test_idle_blanking(void)
@@ -23,11 +29,15 @@ static void test_idle_blanking(void)
 
     // The first complete tap only wakes. Mute stays a later tap.
     screen_view_t view = refresh(&policy, blank_us + 1000, true, true, 0, meter);
-    assert(view.screen == SCREEN_MICROPHONE && view.consume_wake_tap);
+    assert(view.screen == SCREEN_MICROPHONE && !screen_policy_can_mute(&policy));
     view = refresh(&policy, blank_us + 2000, true, false, 0, meter);
-    assert(view.screen == SCREEN_MICROPHONE && view.consume_wake_tap);
+    assert(view.screen == SCREEN_MICROPHONE && !screen_policy_can_mute(&policy));
+    // LVGL dispatches SHORT_CLICKED before CLICKED for the same tap.
+    screen_policy_tap(&policy, blank_us + 2000, true);
+    view = refresh(&policy, blank_us + 2000, true, false, 0, meter);
+    assert(view.screen == SCREEN_MICROPHONE && !screen_policy_can_mute(&policy));
     view = refresh(&policy, blank_us + 2020, true, false, 20, meter);
-    assert(view.screen == SCREEN_MICROPHONE && !view.consume_wake_tap);
+    assert(view.screen == SCREEN_MICROPHONE && screen_policy_can_mute(&policy));
 
     // Idle counts from the end of a touch.
     assert(refresh(&policy, blank_us + 3000, true, true, 0, meter).screen == SCREEN_MICROPHONE);
@@ -40,7 +50,9 @@ static void test_idle_blanking(void)
     // A tap observed between refreshes also wakes and is consumed.
     screen_policy_tap(&policy, blank_us + 80000000, true);
     view = refresh(&policy, blank_us + 80000000, true, false, 0, meter);
-    assert(view.screen == SCREEN_MICROPHONE && !view.consume_wake_tap);
+    assert(view.screen == SCREEN_MICROPHONE && !screen_policy_can_mute(&policy));
+    refresh(&policy, blank_us + 80020000, true, false, 20, meter);
+    assert(screen_policy_can_mute(&policy));
 }
 
 static void test_idle_window_restarts(void)
@@ -94,7 +106,7 @@ static void test_streaming_dims_without_blanking(void)
     view = refresh(&policy, 29999999, true, false, no_activity, meter);
     assert(view.screen == SCREEN_MICROPHONE && !view.dimmed);
     view = refresh(&policy, 30000000, true, false, no_activity, meter);
-    assert(view.screen == SCREEN_MICROPHONE && view.dimmed && !view.consume_wake_tap);
+    assert(view.screen == SCREEN_MICROPHONE && view.dimmed && screen_policy_can_mute(&policy));
     view = refresh(&policy, 120000000, true, false, no_activity, meter);
     assert(view.screen == SCREEN_MICROPHONE && view.dimmed);
 
@@ -105,9 +117,9 @@ static void test_streaming_dims_without_blanking(void)
 
     // Touch restores brightness. The visible mic tap is not consumed.
     view = refresh(&policy, 122000000, true, true, 0, meter);
-    assert(view.screen == SCREEN_MICROPHONE && !view.dimmed && !view.consume_wake_tap);
+    assert(view.screen == SCREEN_MICROPHONE && !view.dimmed && screen_policy_can_mute(&policy));
     view = refresh(&policy, 122001000, true, false, 0, meter);
-    assert(!view.dimmed && !view.consume_wake_tap);
+    assert(!view.dimmed && screen_policy_can_mute(&policy));
     view = refresh(&policy, 122001000 + 29999999, true, false, no_activity, meter);
     assert(!view.dimmed);
     view = refresh(&policy, 122001000 + 30000000, true, false, no_activity, meter);
@@ -116,7 +128,7 @@ static void test_streaming_dims_without_blanking(void)
     // A tap observed between refreshes also restores brightness.
     screen_policy_tap(&policy, 160000000, true);
     view = refresh(&policy, 160000000, true, false, 0, meter);
-    assert(!view.dimmed && !view.consume_wake_tap);
+    assert(!view.dimmed && screen_policy_can_mute(&policy));
 }
 
 static void test_stream_end_keeps_brightness(void)
@@ -156,13 +168,76 @@ static void test_stream_end_keeps_brightness(void)
     meter.streaming = false;
     assert(refresh(&policy, 184000000, true, false, no_activity, meter).dimmed);
     view = refresh(&policy, 185000000, true, true, 0, meter);
-    assert(view.screen == SCREEN_MICROPHONE && !view.dimmed && !view.consume_wake_tap);
+    assert(view.screen == SCREEN_MICROPHONE && !view.dimmed && screen_policy_can_mute(&policy));
     view = refresh(&policy, 185001000, true, false, 0, meter);
-    assert(view.screen == SCREEN_MICROPHONE && !view.dimmed && !view.consume_wake_tap);
+    assert(view.screen == SCREEN_MICROPHONE && !view.dimmed && screen_policy_can_mute(&policy));
     view = refresh(&policy, 245000999, true, false, no_activity, meter);
     assert(view.screen == SCREEN_MICROPHONE && !view.dimmed);
     view = refresh(&policy, 245001000, true, false, no_activity, meter);
     assert(view.screen == SCREEN_BLANK);
+}
+
+static void test_panel_and_battery_effects(void)
+{
+    screen_policy_t policy = {0};
+    screen_observation_t observation = {
+        .host_ready = true,
+        .activity_age_ms = UINT32_MAX,
+        .meter.streaming = true,
+    };
+
+    screen_view_t view = screen_policy_refresh(&policy, observation);
+    assert(view.panel_action == SCREEN_PANEL_UNCHANGED && view.refresh_battery);
+    assert(screen_policy_first_frame(&policy) == SCREEN_PANEL_SELECTED);
+    assert(screen_policy_first_frame(&policy) == SCREEN_PANEL_UNCHANGED);
+
+    observation.now_us = 30000000;
+    view = screen_policy_refresh(&policy, observation);
+    assert(view.panel_action == SCREEN_PANEL_DIMMED && !view.refresh_battery);
+    observation.meter.streaming = false;
+    view = screen_policy_refresh(&policy, observation);
+    assert(view.panel_action == SCREEN_PANEL_UNCHANGED && !view.refresh_battery);
+
+    observation.now_us = 90000000;
+    view = screen_policy_refresh(&policy, observation);
+    assert(view.panel_action == SCREEN_PANEL_BLANK && !view.refresh_battery);
+    assert(!screen_policy_can_mute(&policy));
+    view = screen_policy_refresh(&policy, observation);
+    assert(view.panel_action == SCREEN_PANEL_UNCHANGED && !view.refresh_battery);
+
+    ++observation.now_us;
+    observation.touch_down = true;
+    view = screen_policy_refresh(&policy, observation);
+    assert(view.panel_action == SCREEN_PANEL_SELECTED && view.refresh_battery);
+    assert(!screen_policy_can_mute(&policy));
+    view = screen_policy_refresh(&policy, observation);
+    assert(view.panel_action == SCREEN_PANEL_UNCHANGED && !view.refresh_battery);
+}
+
+static void test_first_frame_and_preset_change(void)
+{
+    screen_policy_t policy = {0};
+    screen_observation_t observation = {0};
+    assert(screen_policy_refresh(&policy, observation).panel_action == SCREEN_PANEL_UNCHANGED);
+    assert(screen_policy_first_frame(&policy) == SCREEN_PANEL_BLANK);
+    observation.brightness = 1;
+    assert(screen_policy_refresh(&policy, observation).panel_action == SCREEN_PANEL_UNCHANGED);
+
+    assert(screen_policy_power(&policy, 0, false));
+    assert(screen_policy_refresh(&policy, observation).panel_action == SCREEN_PANEL_SELECTED);
+    observation.brightness = 2;
+    assert(screen_policy_refresh(&policy, observation).panel_action == SCREEN_PANEL_SELECTED);
+    assert(screen_policy_refresh(&policy, observation).panel_action == SCREEN_PANEL_UNCHANGED);
+    assert(!screen_policy_power(&policy, 0, false));
+    assert(screen_policy_refresh(&policy, observation).panel_action == SCREEN_PANEL_UNCHANGED);
+
+    // A preset change observed before the first frame must leave the panel dark.
+    policy = (screen_policy_t){0};
+    assert(screen_policy_power(&policy, 0, false));
+    assert(screen_policy_refresh(&policy, observation).panel_action == SCREEN_PANEL_UNCHANGED);
+    observation.brightness = 1;
+    assert(screen_policy_refresh(&policy, observation).panel_action == SCREEN_PANEL_UNCHANGED);
+    assert(screen_policy_first_frame(&policy) == SCREEN_PANEL_SELECTED);
 }
 
 int main(void)
@@ -223,5 +298,7 @@ int main(void)
     test_idle_window_restarts();
     test_streaming_dims_without_blanking();
     test_stream_end_keeps_brightness();
+    test_panel_and_battery_effects();
+    test_first_frame_and_preset_change();
     return 0;
 }

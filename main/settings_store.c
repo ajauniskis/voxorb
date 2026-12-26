@@ -201,30 +201,8 @@ uint8_t settings_store_brightness(void)
     return s_brightness;
 }
 
-void settings_store_apply_brightness(void)
-{
-    if (bsp_display_brightness_set(settings_brightness_percent(s_brightness)) != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to set display brightness");
-    }
-}
-
-void settings_store_apply_dim_brightness(void)
-{
-    if (bsp_display_brightness_set(settings_dim_percent(s_brightness)) != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to dim the display");
-    }
-}
-
-void settings_store_blank_display(void)
-{
-    if (bsp_display_brightness_set(0) != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to blank the display");
-    }
-}
-
 void settings_store_set_brightness(uint8_t preset)
 {
     s_brightness = settings_brightness_preset(preset);
     save_u8("brightness", s_brightness);
-    settings_store_apply_brightness();
 }
