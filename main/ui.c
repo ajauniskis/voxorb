@@ -167,7 +167,7 @@ static void update_battery(bool force, bool visible, int64_t now_us)
     static char text[4];
     const battery_status_t status = battery_status();
     const battery_gauge_view_t gauge = battery_gauge_refresh(&absent_icon, status, now_us, visible);
-    // Hide the empty case with the slash. The widgets stay in place so the row does not jump.
+    // Hide the empty case with the slash. The widgets stay in place.
     lv_obj_set_hidden(s_battery_case, !gauge.show_case);
     lv_obj_set_hidden(s_battery_nub, !gauge.show_case);
     lv_obj_set_hidden(s_battery_slash, !gauge.show_slash);
@@ -517,7 +517,8 @@ static void create_status_row(lv_obj_t *screen)
     const lv_color_t background = lv_color_hex(COLOR_BATTERY_CASE);
     const lv_color_t fill = lv_color_hex(COLOR_BATTERY_FILL);
     const int row_y = -153;
-    const int battery_x = 42;
+    // Case stays on the screen midline. Nub, slash, percent, and bolt keep their offsets from it.
+    const int battery_x = 0;
     s_battery_nub = icon_rect(screen, 7, 17, battery_x + 33, row_y, 2, gray);
     s_battery_case = icon_rect(screen, 62, 32, battery_x, row_y, 5, background);
     lv_obj_set_style_border_width(s_battery_case, 2, 0);
@@ -550,7 +551,8 @@ static void create_status_row(lv_obj_t *screen)
     lv_label_set_text_static(s_audio_mode, "Raw");
     lv_obj_set_style_text_color(s_audio_mode, gray, 0);
     lv_obj_set_style_text_font(s_audio_mode, &lv_font_montserrat_24, 0);
-    lv_obj_align(s_audio_mode, LV_ALIGN_CENTER, -battery_x, row_y);
+    // Centered under the level indicator. Battery hide does not move this label.
+    lv_obj_align(s_audio_mode, LV_ALIGN_CENTER, 0, 174);
 }
 
 void ui_start(void)
