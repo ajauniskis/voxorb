@@ -14,9 +14,9 @@ static battery_status_t sample(int8_t percent, int8_t present, int8_t charging)
 }
 
 static battery_gauge_view_t refresh(battery_absent_icon_t *icon, battery_status_t status,
-                                    int64_t now_us, bool visible, bool wake)
+                                    int64_t now_us, bool visible)
 {
-    return battery_gauge_refresh(icon, status, now_us, visible, wake);
+    return battery_gauge_refresh(icon, status, now_us, visible);
 }
 
 static void test_mapping(void)
@@ -57,18 +57,18 @@ static void test_timer_starts_after_unknown(void)
     const battery_status_t unknown = sample(BATTERY_UNKNOWN, -1, -1);
     const battery_status_t absent = sample(BATTERY_ABSENT, 0, 0);
 
-    battery_gauge_view_t view = refresh(&icon, unknown, 0, true, false);
-    assert(!view.show_slash && !view.has_percent && !view.absent);
+    battery_gauge_view_t view = refresh(&icon, unknown, 0, true);
+    assert(!view.show_slash && view.show_case && !view.has_percent && !view.absent);
 
-    view = refresh(&icon, unknown, 5000000, true, false);
-    assert(!view.show_slash);
+    view = refresh(&icon, unknown, 5000000, true);
+    assert(!view.show_slash && view.show_case);
 
-    view = refresh(&icon, absent, 5000000, true, false);
-    assert(view.show_slash && view.absent && !view.has_percent);
-    view = refresh(&icon, absent, 14999999, true, false);
-    assert(view.show_slash);
-    view = refresh(&icon, absent, 15000000, true, false);
-    assert(!view.show_slash);
+    view = refresh(&icon, absent, 5000000, true);
+    assert(view.show_slash && view.show_case && view.absent && !view.has_percent);
+    view = refresh(&icon, absent, 14999999, true);
+    assert(view.show_slash && view.show_case);
+    view = refresh(&icon, absent, 15000000, true);
+    assert(!view.show_slash && !view.show_case);
 }
 
 static void test_pause_while_dark(void)
@@ -76,46 +76,46 @@ static void test_pause_while_dark(void)
     battery_absent_icon_t icon = {0};
     const battery_status_t absent = sample(BATTERY_ABSENT, 0, 0);
 
-    assert(refresh(&icon, absent, 0, true, false).show_slash);
-    assert(refresh(&icon, absent, 4000000, true, false).show_slash);
+    assert(refresh(&icon, absent, 0, true).show_slash);
+    assert(refresh(&icon, absent, 4000000, true).show_slash);
 
     // Dark screen pauses. Hidden time does not count.
-    assert(refresh(&icon, absent, 4000000, false, false).show_slash);
-    assert(refresh(&icon, absent, 64000000, false, false).show_slash);
+    assert(refresh(&icon, absent, 4000000, false).show_slash);
+    assert(refresh(&icon, absent, 64000000, false).show_slash);
 
-    assert(refresh(&icon, absent, 64000000, true, false).show_slash);
-    assert(refresh(&icon, absent, 69999999, true, false).show_slash);
-    assert(!refresh(&icon, absent, 70000000, true, false).show_slash);
+    assert(refresh(&icon, absent, 64000000, true).show_slash);
+    assert(refresh(&icon, absent, 69999999, true).show_slash);
+    battery_gauge_view_t view = refresh(&icon, absent, 70000000, true);
+    assert(!view.show_slash && !view.show_case);
 }
 
-static void test_wake_reshows_slash(void)
+static void test_wake_does_not_reshow(void)
 {
     battery_absent_icon_t icon = {0};
     const battery_status_t absent = sample(BATTERY_ABSENT, 0, 0);
 
-    assert(refresh(&icon, absent, 0, true, false).show_slash);
-    assert(!refresh(&icon, absent, 10000000, true, false).show_slash);
+    assert(refresh(&icon, absent, 0, true).show_slash);
+    assert(!refresh(&icon, absent, 10000000, true).show_slash);
 
-    assert(!refresh(&icon, absent, 10000000, false, false).show_slash);
-    battery_gauge_view_t view = refresh(&icon, absent, 70000000, true, true);
-    assert(view.show_slash);
-    assert(refresh(&icon, absent, 79999999, true, false).show_slash);
-    assert(!refresh(&icon, absent, 80000000, true, false).show_slash);
+    assert(!refresh(&icon, absent, 10000000, false).show_case);
+    battery_gauge_view_t view = refresh(&icon, absent, 70000000, true);
+    assert(!view.show_slash && !view.show_case);
 }
 
-static void test_battery_pull_reshows_slash(void)
+static void test_battery_pull_reshows_icon(void)
 {
     battery_absent_icon_t icon = {0};
     const battery_status_t present = sample(74, 1, 0);
     const battery_status_t absent = sample(BATTERY_ABSENT, 0, 0);
 
-    battery_gauge_view_t view = refresh(&icon, present, 0, true, false);
-    assert(!view.show_slash && view.has_percent && !view.show_bolt);
+    battery_gauge_view_t view = refresh(&icon, present, 0, true);
+    assert(!view.show_slash && view.show_case && view.has_percent && !view.show_bolt);
 
-    view = refresh(&icon, absent, 1000000, true, false);
-    assert(view.show_slash && !view.has_percent);
-    assert(refresh(&icon, absent, 10999999, true, false).show_slash);
-    assert(!refresh(&icon, absent, 11000000, true, false).show_slash);
+    view = refresh(&icon, absent, 1000000, true);
+    assert(view.show_slash && view.show_case && !view.has_percent);
+    assert(refresh(&icon, absent, 10999999, true).show_slash);
+    view = refresh(&icon, absent, 11000000, true);
+    assert(!view.show_slash && !view.show_case);
 }
 
 static void test_insert_shows_percent(void)
@@ -124,11 +124,17 @@ static void test_insert_shows_percent(void)
     const battery_status_t absent = sample(BATTERY_ABSENT, 0, 0);
     const battery_status_t present = sample(61, 1, 1);
 
-    assert(refresh(&icon, absent, 0, true, false).show_slash);
-    assert(refresh(&icon, absent, 3000000, true, false).show_slash);
+    assert(refresh(&icon, absent, 0, true).show_slash);
+    assert(refresh(&icon, absent, 3000000, true).show_slash);
 
-    battery_gauge_view_t view = refresh(&icon, present, 3000000, true, false);
-    assert(!view.show_slash && view.has_percent && view.show_bolt);
+    battery_gauge_view_t view = refresh(&icon, present, 3000000, true);
+    assert(!view.show_slash && view.show_case && view.has_percent && view.show_bolt);
+
+    view = refresh(&icon, absent, 4000000, true);
+    assert(view.show_slash && view.show_case);
+    assert(refresh(&icon, absent, 13999999, true).show_slash);
+    view = refresh(&icon, absent, 14000000, true);
+    assert(!view.show_slash && !view.show_case);
 }
 
 static void test_settings_return_does_not_restart(void)
@@ -136,22 +142,23 @@ static void test_settings_return_does_not_restart(void)
     battery_absent_icon_t icon = {0};
     const battery_status_t absent = sample(BATTERY_ABSENT, 0, 0);
 
-    assert(refresh(&icon, absent, 0, true, false).show_slash);
-    assert(!refresh(&icon, absent, 10000000, true, false).show_slash);
+    assert(refresh(&icon, absent, 0, true).show_slash);
+    assert(!refresh(&icon, absent, 10000000, true).show_slash);
 
     // Settings covers the microphone screen. Leaving it does not restart the timer.
-    assert(!refresh(&icon, absent, 12000000, false, false).show_slash);
-    assert(!refresh(&icon, absent, 20000000, true, false).show_slash);
+    assert(!refresh(&icon, absent, 12000000, false).show_slash);
+    assert(!refresh(&icon, absent, 20000000, true).show_case);
 
-    // Remaining visible time continues if Settings opened before the slash hid.
+    // Remaining visible time continues if Settings opened before the icon hid.
     icon = (battery_absent_icon_t){0};
-    assert(refresh(&icon, absent, 0, true, false).show_slash);
-    assert(refresh(&icon, absent, 4000000, true, false).show_slash);
-    assert(refresh(&icon, absent, 4000000, false, false).show_slash);
-    assert(refresh(&icon, absent, 14000000, false, false).show_slash);
-    assert(refresh(&icon, absent, 14000000, true, false).show_slash);
-    assert(refresh(&icon, absent, 19999999, true, false).show_slash);
-    assert(!refresh(&icon, absent, 20000000, true, false).show_slash);
+    assert(refresh(&icon, absent, 0, true).show_slash);
+    assert(refresh(&icon, absent, 4000000, true).show_slash);
+    assert(refresh(&icon, absent, 4000000, false).show_slash);
+    assert(refresh(&icon, absent, 14000000, false).show_slash);
+    assert(refresh(&icon, absent, 14000000, true).show_slash);
+    assert(refresh(&icon, absent, 19999999, true).show_slash);
+    battery_gauge_view_t view = refresh(&icon, absent, 20000000, true);
+    assert(!view.show_slash && !view.show_case);
 }
 
 static void test_unavailable_and_charging_without_battery(void)
@@ -162,21 +169,22 @@ static void test_unavailable_and_charging_without_battery(void)
     const battery_status_t absent_charging = sample(BATTERY_ABSENT, 0, 1);
     const battery_status_t present_charging = sample(40, 1, 1);
 
-    battery_gauge_view_t view = refresh(&icon, unknown, 0, true, false);
-    assert(!view.show_slash && !view.has_percent && !view.absent);
-    view = refresh(&icon, unknown, 20000000, true, false);
-    assert(!view.show_slash && !view.absent);
+    battery_gauge_view_t view = refresh(&icon, unknown, 0, true);
+    assert(!view.show_slash && view.show_case && !view.has_percent && !view.absent);
+    view = refresh(&icon, unknown, 20000000, true);
+    assert(!view.show_slash && view.show_case && !view.absent);
 
-    view = refresh(&icon, charging_unknown, 21000000, true, false);
-    assert(!view.show_slash && view.show_bolt && !view.has_percent);
+    view = refresh(&icon, charging_unknown, 21000000, true);
+    assert(!view.show_slash && view.show_case && view.show_bolt && !view.has_percent);
 
-    view = refresh(&icon, absent_charging, 22000000, true, false);
-    assert(view.show_slash && view.show_bolt);
-    view = refresh(&icon, absent_charging, 32000000, true, false);
-    assert(!view.show_slash && !view.show_bolt);
+    icon = (battery_absent_icon_t){0};
+    view = refresh(&icon, absent_charging, 22000000, true);
+    assert(view.show_slash && view.show_case && view.show_bolt);
+    view = refresh(&icon, absent_charging, 32000000, true);
+    assert(!view.show_slash && !view.show_case && !view.show_bolt);
 
-    view = refresh(&icon, present_charging, 33000000, true, false);
-    assert(!view.show_slash && view.show_bolt && view.has_percent);
+    view = refresh(&icon, present_charging, 33000000, true);
+    assert(!view.show_slash && view.show_case && view.show_bolt && view.has_percent);
 }
 
 static void test_streaming_dim_does_not_reshow(void)
@@ -184,10 +192,11 @@ static void test_streaming_dim_does_not_reshow(void)
     battery_absent_icon_t icon = {0};
     const battery_status_t absent = sample(BATTERY_ABSENT, 0, 0);
 
-    assert(refresh(&icon, absent, 0, true, false).show_slash);
-    assert(!refresh(&icon, absent, 10000000, true, false).show_slash);
-    // Dim keeps the microphone screen visible and does not wake.
-    assert(!refresh(&icon, absent, 40000000, true, false).show_slash);
+    assert(refresh(&icon, absent, 0, true).show_slash);
+    assert(!refresh(&icon, absent, 10000000, true).show_slash);
+    // Dim keeps the microphone screen visible and does not restart the boot show.
+    battery_gauge_view_t view = refresh(&icon, absent, 40000000, true);
+    assert(!view.show_slash && !view.show_case);
 }
 
 int main(void)
@@ -195,8 +204,8 @@ int main(void)
     test_mapping();
     test_timer_starts_after_unknown();
     test_pause_while_dark();
-    test_wake_reshows_slash();
-    test_battery_pull_reshows_slash();
+    test_wake_does_not_reshow();
+    test_battery_pull_reshows_icon();
     test_insert_shows_percent();
     test_settings_return_does_not_restart();
     test_unavailable_and_charging_without_battery();

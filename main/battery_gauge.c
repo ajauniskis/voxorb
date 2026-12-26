@@ -1,15 +1,19 @@
 #include "battery_gauge.h"
 
 battery_gauge_view_t battery_gauge_refresh(battery_absent_icon_t *icon, battery_status_t status,
-                                           int64_t now_us, bool visible, bool wake)
+                                           int64_t now_us, bool visible)
 {
     const bool absent = battery_status_absent(status);
     const bool charging = battery_status_charging(status);
 
-    if (!absent) {
-        *icon = (battery_absent_icon_t){0};
-    } else {
-        if (!icon->absent || wake) {
+    if (status.present > 0) {
+        // Inserting a battery ends the current show. A later pull starts another.
+        icon->absent = false;
+        icon->hidden = false;
+        icon->shown_us = 0;
+        icon->ticking = false;
+    } else if (absent) {
+        if (!icon->absent) {
             icon->hidden = false;
             icon->shown_us = 0;
             icon->ticking = false;
@@ -31,8 +35,9 @@ battery_gauge_view_t battery_gauge_refresh(battery_absent_icon_t *icon, battery_
         }
     }
 
-    const bool show_slash = absent && !icon->hidden;
+    const bool show_slash = absent && icon->absent && !icon->hidden;
     return (battery_gauge_view_t){
+        .show_case = !absent || show_slash,
         .show_slash = show_slash,
         // A present battery keeps the bolt. With no battery the bolt hides with the slash.
         .show_bolt = charging && (!absent || show_slash),

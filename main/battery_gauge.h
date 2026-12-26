@@ -9,7 +9,7 @@ enum {
     BATTERY_ABSENT_ICON_US = 10000000,
 };
 
-// Tracks how long the crossed-out no-battery icon has been visible.
+// Tracks a 10-second no-battery show. Wake does not restart it.
 typedef struct {
     bool absent;
     bool hidden;
@@ -19,6 +19,7 @@ typedef struct {
 } battery_absent_icon_t;
 
 typedef struct {
+    bool show_case;
     bool show_slash;
     bool show_bolt;
     bool has_percent;
@@ -26,6 +27,6 @@ typedef struct {
 } battery_gauge_view_t;
 
 // Start with a zero-initialized icon. `visible` is true only while the
-// microphone screen is showing. `wake` restarts the 10 visible seconds.
+// microphone screen is showing.
 battery_gauge_view_t battery_gauge_refresh(battery_absent_icon_t *icon, battery_status_t status,
-                                           int64_t now_us, bool visible, bool wake);
+                                           int64_t now_us, bool visible);

@@ -59,7 +59,7 @@ The saved Low, Medium, or High panel level used while the microphone screen, Set
 The saved Raw or Voice choice for the microphone input. Raw is the averaged mix. Voice is single-slot noise suppression. The running Mode can fall back to Raw if Voice cannot start.
 
 **Battery status**:
-The reported battery presence, charge level, and charging state. A board can report an unavailable reading independently of battery absence. Charging can be shown even when the percentage is unavailable. The crossed-out no-battery icon hides after 10 visible seconds on the microphone screen.
+The reported battery presence, charge level, and charging state. A board can report an unavailable reading independently of battery absence. Charging can be shown even when the percentage is unavailable. The crossed-out no-battery icon and empty outline hide after 10 visible seconds on the microphone screen. Wake does not show them again. Pulling the battery does.
 
 ## Firmware updates
 
