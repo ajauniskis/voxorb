@@ -1,32 +1,64 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="232" viewBox="0 0 760 232">
-  <title>VoxOrb streaming microphone illustration</title>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="760" height="252" viewBox="0 0 760 252" role="img" aria-labelledby="title desc">
+  <title id="title">VoxOrb USB microphone</title>
+  <desc id="desc">Mint and cyan sound waves flow behind the round display. A green microphone with side waves and a live level meter indicates streaming.</desc>
   <defs>
-    <radialGradient id="background">
-      <stop stop-color="#11312a"/>
-      <stop offset="1" stop-color="#0b141a"/>
+    <radialGradient id="sky" r="68%">
+      <stop stop-color="#106055"/>
+      <stop offset=".52" stop-color="#092b32"/>
+      <stop offset="1" stop-color="#060c17"/>
     </radialGradient>
-    <linearGradient id="waveform">
-      <stop stop-color="#19433f"/>
-      <stop offset=".5" stop-color="#73e7a5"/>
-      <stop offset="1" stop-color="#19433f"/>
+    <linearGradient id="signal">
+      <stop stop-color="#4184ff" stop-opacity=".12"/>
+      <stop offset=".14" stop-color="#43dfff"/>
+      <stop offset=".32" stop-color="#60ffb1"/>
+      <stop offset=".68" stop-color="#60ffb1"/>
+      <stop offset=".86" stop-color="#43dfff"/>
+      <stop offset="1" stop-color="#4184ff" stop-opacity=".12"/>
     </linearGradient>
-    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
-      <path d="M24 0H0V24" fill="none" stroke="#90dbb7" stroke-opacity=".09"/>
+    <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="7" cy="7" r=".85" fill="#9adfff" opacity=".16"/>
     </pattern>
+    <clipPath id="frame"><rect width="760" height="252" rx="24"/></clipPath>
+    <path id="wave" d="M-10 132C55 35 89 226 153 126S218 20 273 126S375 203 441 126S494 14 557 126S636 185 666 126S720 64 770 136"/>
+    <g id="ribbon" fill="none" stroke="url(#signal)" stroke-width="1.2">
+      <use xlink:href="#wave" transform="translate(0 126) scale(1 .25) translate(0 -126)"/>
+      <use xlink:href="#wave" transform="translate(0 126) scale(1 .4) translate(0 -126)"/>
+      <use xlink:href="#wave" transform="translate(0 126) scale(1 .55) translate(0 -126)"/>
+      <use xlink:href="#wave" transform="translate(0 126) scale(1 .7) translate(0 -126)"/>
+      <use xlink:href="#wave" transform="translate(0 126) scale(1 .85) translate(0 -126)"/>
+      <use xlink:href="#wave"/>
+    </g>
+    <linearGradient id="rim" x2=".35" y2="1">
+      <stop stop-color="#dcfff6"/>
+      <stop offset=".14" stop-color="#55777d"/>
+      <stop offset=".39" stop-color="#192830"/>
+      <stop offset=".66" stop-color="#759699"/>
+      <stop offset=".82" stop-color="#25343e"/>
+      <stop offset="1" stop-color="#101720"/>
+    </linearGradient>
+    <radialGradient id="glass" cx=".5" cy=".2" r=".8">
+      <stop stop-color="#102925"/>
+      <stop offset=".7" stop-color="#030a0c"/>
+      <stop offset="1" stop-color="#020508"/>
+    </radialGradient>
   </defs>
-  <rect x="1" y="1" width="758" height="230" rx="26" fill="url(#background)" stroke="#32534d"/>
-  <rect x="1" y="1" width="758" height="230" rx="26" fill="url(#grid)"/>
-  <path d="M28 116H732" stroke="#477068" stroke-opacity=".5" stroke-dasharray="2 6"/>
-  <g fill="none" stroke="url(#waveform)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M48 116H75L83 109 93 128 103 103 113 116H128L136 94 146 145 156 82 166 130 176 116H193L202 105 212 129 222 94 232 140 242 105 252 116H280"/>
-    <path d="M480 116H507L515 109 525 124 535 98 545 134 555 116H571L580 102 590 143 600 76 610 133 620 116H635L645 106 655 125 665 111 675 116H712"/>
+  <g clip-path="url(#frame)">
+    <rect width="760" height="252" fill="url(#sky)"/>
+    <rect width="760" height="252" fill="url(#dots)"/>
+    <use xlink:href="#ribbon" opacity=".54"/>
+    <use xlink:href="#ribbon" transform="translate(0 252) scale(1 -1)" opacity=".32"/>
+    <path d="M0 126H760" stroke="url(#signal)" stroke-dasharray="2 5"/>
+    <path d="M0 126C80 126 78 54 145 126S212 175 269 126S440 51 501 126S573 191 634 126S715 126 760 126" fill="none" stroke="url(#signal)" stroke-width="2.5"/>
   </g>
-  <circle cx="380" cy="116" r="95" fill="none" stroke="#8beeb5" stroke-opacity=".22" stroke-dasharray="2 7"/>
-  <circle cx="380" cy="116" r="84" fill="#19282a" stroke="#527c6b" stroke-width="2"/>
-  <circle cx="380" cy="116" r="77" fill="#000" stroke="#0a1112" stroke-width="3"/>
-  <g fill="#00c853" transform="translate(380 116) scale(.8)">
-    <rect x="-20" y="-50" width="40" height="60" rx="20"/>
-    <path d="M-37-22a37 37 0 0 0 74 0" fill="none" stroke="#00c853" stroke-width="6" stroke-linecap="round"/>
-    <path d="M-3 15h6v18h-6zM-15 33h30v6h-30z"/>
+  <g transform="translate(380 126)">
+    <circle r="116" fill="none" stroke="#90ffda" stroke-opacity=".55" stroke-width="5" stroke-dasharray="1 6.008"/>
+    <circle r="103" fill="url(#rim)" stroke="#071218" stroke-width="2"/>
+    <circle r="96" fill="url(#glass)" stroke="#010406" stroke-width="5"/>
+    <circle r="92" fill="none" stroke="#55e994" stroke-opacity=".22"/>
+    <g transform="translate(0 -11)" fill="#55e994">
+      <rect x="-19" y="-49" width="38" height="62" rx="19"/>
+      <path d="M-32-14v8a32 32 0 0 0 64 0v-8M0 26v14m-14 0h28M-50-35q-17 20 0 40M50-35q17 20 0 40" fill="none" stroke="#55e994" stroke-width="7" stroke-linecap="round"/>
+    </g>
+    <path d="M-45 54v4m6-10v16m6-13v10m6-17v24m6-15v6m6-12v18m6-24v30m6-21v12m6-9v6m6-11v16m6-20v24m6-18v12m6-16v20m6-14v8m6-11v14m6-9v4" stroke="#55e994" stroke-width="3.5" stroke-linecap="round"/>
   </g>
 </svg>
