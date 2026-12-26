@@ -517,7 +517,8 @@ static void create_status_row(lv_obj_t *screen)
     const lv_color_t background = lv_color_hex(COLOR_BATTERY_CASE);
     const lv_color_t fill = lv_color_hex(COLOR_BATTERY_FILL);
     const int row_y = -153;
-    const int battery_x = 42;
+    // Case stays on the screen midline. Nub, slash, percent, and bolt keep their offsets from it.
+    const int battery_x = 0;
     s_battery_nub = icon_rect(screen, 7, 17, battery_x + 33, row_y, 2, gray);
     s_battery_case = icon_rect(screen, 62, 32, battery_x, row_y, 5, background);
     lv_obj_set_style_border_width(s_battery_case, 2, 0);
