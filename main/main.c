@@ -156,12 +156,15 @@ void app_main(void)
     usb_debug_start(microphone_ready);
 #endif
 
-    if (!microphone_ready) {
-        return;
-    }
-
+    int64_t last_report_us = esp_timer_get_time();
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(10000));
+        vTaskDelay(pdMS_TO_TICKS(50));
+        const int64_t now_us = esp_timer_get_time();
+        audio_capture_maintain(now_us);
+        if (!microphone_ready || now_us - last_report_us < 10000000) {
+            continue;
+        }
+        last_report_us = now_us;
         const audio_capture_stats_t stats = audio_capture_stats();
         ESP_LOGI(TAG, "Capture buffer frames: underrun=%u overrun=%u",
                  stats.underrun_frames, stats.overrun_frames);

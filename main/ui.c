@@ -19,7 +19,6 @@
 #include "settings.h"
 #include "settings_store.h"
 #include "tusb.h"
-#include "voice.h"
 #include "usb/usb_host.h"
 
 static const char *TAG = "voxorb_ui";
@@ -254,7 +253,6 @@ static void refresh_screen(lv_timer_t *timer)
     if (battery_power_key_pressed()) {
         toggle_settings();
     }
-    voice_poll();
     update_screen();
 }
 

@@ -1,6 +1,7 @@
 #include "audio_capture_input.h"
 #include "voice.h"
 
+#include <pthread.h>
 #include <stdatomic.h>
 #include <string.h>
 
@@ -26,6 +27,7 @@ static atomic_uint read_failures;
 static atomic_bool muted;
 static atomic_int volume;
 static atomic_int mode;
+static pthread_mutex_t mode_lock = PTHREAD_MUTEX_INITIALIZER;
 static unsigned input_generation;
 static bool usb_host_awake;
 static bool usb_interface_selected;
@@ -113,7 +115,7 @@ audio_capture_mode_t audio_capture_mode(void)
                : AUDIO_CAPTURE_MODE_RAW;
 }
 
-bool audio_capture_set_mode(audio_capture_mode_t requested)
+static bool set_mode(audio_capture_mode_t requested)
 {
     if (requested == AUDIO_CAPTURE_MODE_VOICE) {
         if (atomic_load_explicit(&mode, memory_order_acquire) == AUDIO_CAPTURE_MODE_VOICE &&
@@ -127,7 +129,6 @@ bool audio_capture_set_mode(audio_capture_mode_t requested)
         capture_lock_acquire();
         atomic_store_explicit(&mode, AUDIO_CAPTURE_MODE_VOICE, memory_order_release);
         discard_queued_audio();
-        voice_reset();
         capture_lock_release();
         return true;
     }
@@ -137,12 +138,29 @@ bool audio_capture_set_mode(audio_capture_mode_t requested)
         voice_is_running();
     atomic_store_explicit(&mode, AUDIO_CAPTURE_MODE_RAW, memory_order_release);
     discard_queued_audio();
-    voice_reset();
     capture_lock_release();
     if (stop_voice) {
         voice_stop();
     }
     return true;
+}
+
+bool audio_capture_set_mode(audio_capture_mode_t requested)
+{
+    pthread_mutex_lock(&mode_lock);
+    const bool applied = set_mode(requested);
+    pthread_mutex_unlock(&mode_lock);
+    return applied;
+}
+
+void audio_capture_maintain(int64_t now_us)
+{
+    if (pthread_mutex_trylock(&mode_lock) != 0) {
+        return;
+    }
+    const audio_capture_meter_t meter = audio_capture_meter(now_us);
+    voice_maintain(now_us, meter.streaming && !meter.muted);
+    pthread_mutex_unlock(&mode_lock);
 }
 
 static void reset_meter(void)
@@ -167,6 +185,7 @@ static void discard_queued_audio(void)
     atomic_store_explicit(&read_position,
                           atomic_load_explicit(&write_position, memory_order_acquire),
                           memory_order_release);
+    voice_discard(input_generation);
 }
 
 void audio_capture_usb_transition(microphone_stream_event_t event, int64_t now_us)
@@ -176,12 +195,10 @@ void audio_capture_usb_transition(microphone_stream_event_t event, int64_t now_u
     switch (event) {
         case MICROPHONE_STREAM_MOUNTED:
             usb_interface_selected = false;
-            voice_reset();
             // fall through
         case MICROPHONE_STREAM_RESUMED:
             usb_host_awake = true;
             discard_queued_audio();
-            voice_reset();
             break;
         case MICROPHONE_STREAM_UNMOUNTED:
             usb_interface_selected = false;
@@ -192,7 +209,6 @@ void audio_capture_usb_transition(microphone_stream_event_t event, int64_t now_u
         case MICROPHONE_STREAM_INTERFACE_SELECTED:
             usb_interface_selected = true;
             discard_queued_audio();
-            voice_reset();
             break;
         case MICROPHONE_STREAM_INTERFACE_DESELECTED:
             usb_interface_selected = false;
@@ -228,7 +244,6 @@ static bool set_muted(bool value, bool discard_pending)
         reset_meter();
         atomic_store_explicit(&muted, value, memory_order_release);
         discard_queued_audio();
-        voice_reset();
     }
     capture_lock_release();
     return changed;
@@ -275,6 +290,9 @@ void audio_capture_submit(const audio_capture_frame_t *frames, size_t count, uns
     atomic_store_explicit(&write_position, start + accepted, memory_order_release);
     atomic_fetch_add_explicit(&overrun_frames, count - accepted, memory_order_relaxed);
     capture_lock_release();
+    if (accepted && audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE) {
+        voice_input_ready();
+    }
 }
 
 static size_t audio_capture_read_unlocked(audio_capture_frame_t *frames, size_t count)
@@ -305,6 +323,15 @@ size_t audio_capture_read(audio_capture_frame_t *frames, size_t count)
 {
     capture_lock_acquire();
     const size_t copied = audio_capture_read_unlocked(frames, count);
+    capture_lock_release();
+    return copied;
+}
+
+size_t audio_capture_read_voice(audio_capture_frame_t *frames, size_t count, unsigned generation)
+{
+    capture_lock_acquire();
+    const size_t copied = generation == input_generation && audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE
+                              ? audio_capture_read_unlocked(frames, count) : 0;
     capture_lock_release();
     return copied;
 }
@@ -358,13 +385,7 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
     const int32_t gain = output_gain[-audio_capture_volume() / AUDIO_CAPTURE_VOLUME_STEP];
     size_t copied = 0;
     if (audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE) {
-#ifdef ESP_PLATFORM
         copied = voice_read_mono(samples, count);
-#else
-        audio_capture_frame_t frames[AUDIO_CAPTURE_CAPACITY];
-        const size_t frames_copied = audio_capture_read_unlocked(frames, count);
-        copied = voice_render_mono(frames, frames_copied, count, samples);
-#endif
         if (copied < count) {
             audio_capture_note_stream_underrun((unsigned)(count - copied));
         }
