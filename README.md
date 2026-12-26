@@ -30,17 +30,21 @@ VoxOrb turns the **Waveshare ESP32-S3-Touch-AMOLED-1.75C** into a **48 kHz, 16-b
 - **Mute from either side.** Tap the mic or use Linux sound settings. Both stay in sync.
 - **See when an app is listening.** Side waves show an active stream, even while muted.
 - **Cut background noise.** Switch to Voice mid-call for on-device noise suppression.
-- **Update over the same cable.** [Signed USB updates](INSTALL.md#update-over-usb-on-linux) roll back automatically if startup fails.
+- **Update with confidence.** VoxOrb verifies signed updates and rolls back if startup fails.
 
 <p align="center">
   <img src="docs/voxorb-states.svg" width="760" alt="Three round VoxOrb screens: a green microphone with side waves for streaming, a gray one for idle, and a red-slashed one for muted">
 </p>
 
-## Get started
+## Get it running
 
-1. Connect the board to a Linux computer with a USB data cable.
-2. [Flash the latest BOOT image](INSTALL.md#install-manually-on-linux). This replaces the existing firmware.
-3. Reconnect with **BOOT** released, select **VoxOrb** as your input, and [record a test](INSTALL.md#5-test-the-microphone).
+Grab your Waveshare board, a USB **data** cable, and a Linux computer.
+
+1. **Install with your agent.** Paste the prompt from the [install guide](INSTALL.md) into an agent that can run commands on your computer. Prefer to flash it yourself? The guide covers that too.
+2. **Plug it back in.** Release **BOOT**, reconnect the board, and choose **VoxOrb** as your input in Linux sound settings.
+3. **Say hello.** [Record five seconds](INSTALL.md#5-test-the-microphone) and play it back through your speakers or headphones.
+
+From then on, [firmware updates](INSTALL.md#update-over-usb-on-linux) go over the same USB cable you use to record.
 
 ## On-device controls
 
