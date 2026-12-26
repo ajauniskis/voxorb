@@ -12,7 +12,7 @@ C_TESTS = {
     "audio_capture": ["main/audio_capture.c", "main/voice.c", "main/usb/mic_volume.c"],
     "settings": ["main/settings.c"],
     "screen_policy": ["main/screen_policy.c"],
-    "battery_gauge": [],
+    "battery_gauge": ["main/battery_gauge.c"],
     "usb_upload": ["main/usb/usb_upload.c", "main/usb/usb_update_receive.c"],
     "usb_host": ["main/usb/usb_host.c", "main/audio_capture.c", "main/voice.c"],
 }

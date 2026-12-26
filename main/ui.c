@@ -8,6 +8,7 @@
 
 #include "audio_capture.h"
 #include "battery.h"
+#include "battery_gauge.h"
 #include "bsp/esp-bsp.h"
 #if CONFIG_VOXORB_USB_CDC_LOG
 #include "esp_heap_caps.h"
@@ -45,6 +46,8 @@ static lv_obj_t *s_meter;
 static lv_obj_t *s_visualizer;
 static uint8_t s_levels[16];
 static int s_phase;
+static lv_obj_t *s_battery_case;
+static lv_obj_t *s_battery_nub;
 static lv_obj_t *s_battery_fill;
 static lv_obj_t *s_battery_slash;
 static lv_obj_t *s_battery_bolt;
@@ -157,29 +160,32 @@ static void update_meter(screen_view_t view)
     }
 }
 
-static void update_battery(bool force)
+static void update_battery(bool force, bool visible, int64_t now_us)
 {
     static battery_status_t previous = { .percent = INT8_MIN };
+    static battery_absent_icon_t absent_icon;
     static char text[4];
     const battery_status_t status = battery_status();
+    const battery_gauge_view_t gauge = battery_gauge_refresh(&absent_icon, status, now_us, visible);
+    // Hide the empty case with the slash. The widgets stay in place so the row does not jump.
+    lv_obj_set_hidden(s_battery_case, !gauge.show_case);
+    lv_obj_set_hidden(s_battery_nub, !gauge.show_case);
+    lv_obj_set_hidden(s_battery_slash, !gauge.show_slash);
+    lv_obj_set_hidden(s_battery_bolt, !gauge.show_bolt);
     if (!force && status.percent == previous.percent && status.charging == previous.charging &&
         status.present == previous.present) {
         return;
     }
 
-    const bool absent = battery_status_absent(status);
-    const bool has_percent = battery_status_has_percent(status);
     const bool charging = battery_status_charging(status);
-    lv_bar_set_value(s_battery_fill, has_percent ? status.percent : 0, LV_ANIM_OFF);
+    lv_bar_set_value(s_battery_fill, gauge.has_percent ? status.percent : 0, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(s_battery_fill,
-                              lv_color_hex(charging && has_percent ? COLOR_STREAMING : COLOR_BATTERY_FILL),
+                              lv_color_hex(charging && gauge.has_percent ? COLOR_STREAMING : COLOR_BATTERY_FILL),
                               LV_PART_INDICATOR);
-    lv_obj_set_hidden(s_battery_bolt, !charging);
-    lv_obj_set_hidden(s_battery_slash, !absent);
-    if (has_percent) {
+    if (gauge.has_percent) {
         snprintf(text, sizeof(text), "%u", (unsigned)(uint8_t)status.percent);
     }
-    const char *label = has_percent ? text : absent ? "" : "?";
+    const char *label = gauge.has_percent ? text : gauge.absent ? "" : "?";
     for (size_t i = 0; i < sizeof(s_battery_numbers) / sizeof(s_battery_numbers[0]); ++i) {
         lv_label_set_text_static(s_battery_numbers[i], label);
     }
@@ -228,7 +234,7 @@ static void update_screen(void)
     if (view.refresh_battery) {
         battery_request_refresh();
     }
-    update_battery(view.refresh_battery);
+    update_battery(view.refresh_battery, view.screen == SCREEN_MICROPHONE, now);
     lv_label_set_text_static(s_audio_mode,
                              audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE ? "Voice" : "Raw");
 }
@@ -512,18 +518,18 @@ static void create_status_row(lv_obj_t *screen)
     const lv_color_t fill = lv_color_hex(COLOR_BATTERY_FILL);
     const int row_y = -153;
     const int battery_x = 42;
-    icon_rect(screen, 7, 17, battery_x + 33, row_y, 2, gray);
-    lv_obj_t *gauge = icon_rect(screen, 62, 32, battery_x, row_y, 5, background);
-    lv_obj_set_style_border_width(gauge, 2, 0);
-    lv_obj_set_style_border_color(gauge, gray, 0);
-    lv_obj_set_style_pad_all(gauge, 0, 0);
+    s_battery_nub = icon_rect(screen, 7, 17, battery_x + 33, row_y, 2, gray);
+    s_battery_case = icon_rect(screen, 62, 32, battery_x, row_y, 5, background);
+    lv_obj_set_style_border_width(s_battery_case, 2, 0);
+    lv_obj_set_style_border_color(s_battery_case, gray, 0);
+    lv_obj_set_style_pad_all(s_battery_case, 0, 0);
 
-    s_battery_fill = create_bar(gauge, 56, 26, 3, background, fill);
+    s_battery_fill = create_bar(s_battery_case, 56, 26, 3, background, fill);
     lv_obj_center(s_battery_fill);
     // Outline the number so it stays legible when the charging fill passes behind it.
     for (size_t i = 0; i < sizeof(s_battery_numbers) / sizeof(s_battery_numbers[0]); ++i) {
         const lv_point_t offset = battery_text_offsets[i];
-        lv_obj_t *label = lv_label_create(gauge);
+        lv_obj_t *label = lv_label_create(s_battery_case);
         lv_obj_set_clickable(label, false);
         lv_obj_set_style_text_color(label, offset.x == 0 && offset.y == 0 ? lv_color_white() : background, 0);
         lv_obj_set_style_text_font(label, &lv_font_montserrat_18, 0);
