@@ -22,7 +22,9 @@
   <a href="docs/development.md">Build and test</a>
 </p>
 
-VoxOrb turns the **Waveshare ESP32-S3-Touch-AMOLED-1.75C** into a **48 kHz, 16-bit mono** USB microphone. Use it for calls, dictation, or recording on Linux.
+**“Am I muted?”** One glance at your desk tells you. The round display shows when an app is using your mic, how loud you sound, and whether you’re muted. Tap to mute or unmute without switching windows.
+
+VoxOrb is open-source firmware that turns the **Waveshare ESP32-S3-Touch-AMOLED-1.75C** into a **48 kHz, 16-bit mono** USB microphone for Linux.
 
 ## Why VoxOrb?
 
