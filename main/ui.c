@@ -8,6 +8,7 @@
 
 #include "audio_capture.h"
 #include "battery.h"
+#include "battery_gauge.h"
 #include "bsp/esp-bsp.h"
 #if CONFIG_VOXORB_USB_CDC_LOG
 #include "esp_heap_caps.h"
@@ -157,29 +158,30 @@ static void update_meter(screen_view_t view)
     }
 }
 
-static void update_battery(bool force)
+static void update_battery(bool force, bool visible, int64_t now_us)
 {
     static battery_status_t previous = { .percent = INT8_MIN };
+    static battery_absent_icon_t absent_icon;
     static char text[4];
     const battery_status_t status = battery_status();
+    const battery_gauge_view_t gauge = battery_gauge_refresh(&absent_icon, status, now_us, visible, force);
+    // Keep the slash and bolt in sync even when the PMIC sample is unchanged.
+    lv_obj_set_hidden(s_battery_slash, !gauge.show_slash);
+    lv_obj_set_hidden(s_battery_bolt, !gauge.show_bolt);
     if (!force && status.percent == previous.percent && status.charging == previous.charging &&
         status.present == previous.present) {
         return;
     }
 
-    const bool absent = battery_status_absent(status);
-    const bool has_percent = battery_status_has_percent(status);
     const bool charging = battery_status_charging(status);
-    lv_bar_set_value(s_battery_fill, has_percent ? status.percent : 0, LV_ANIM_OFF);
+    lv_bar_set_value(s_battery_fill, gauge.has_percent ? status.percent : 0, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(s_battery_fill,
-                              lv_color_hex(charging && has_percent ? COLOR_STREAMING : COLOR_BATTERY_FILL),
+                              lv_color_hex(charging && gauge.has_percent ? COLOR_STREAMING : COLOR_BATTERY_FILL),
                               LV_PART_INDICATOR);
-    lv_obj_set_hidden(s_battery_bolt, !charging);
-    lv_obj_set_hidden(s_battery_slash, !absent);
-    if (has_percent) {
+    if (gauge.has_percent) {
         snprintf(text, sizeof(text), "%u", (unsigned)(uint8_t)status.percent);
     }
-    const char *label = has_percent ? text : absent ? "" : "?";
+    const char *label = gauge.has_percent ? text : gauge.absent ? "" : "?";
     for (size_t i = 0; i < sizeof(s_battery_numbers) / sizeof(s_battery_numbers[0]); ++i) {
         lv_label_set_text_static(s_battery_numbers[i], label);
     }
@@ -228,7 +230,7 @@ static void update_screen(void)
     if (view.refresh_battery) {
         battery_request_refresh();
     }
-    update_battery(view.refresh_battery);
+    update_battery(view.refresh_battery, view.screen == SCREEN_MICROPHONE, now);
     lv_label_set_text_static(s_audio_mode,
                              audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE ? "Voice" : "Raw");
 }
