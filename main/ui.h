@@ -9,6 +9,7 @@ void ui_boot_finish(boot_result_t result);
 
 #if CONFIG_VOXORB_USB_CDC_LOG
 #include "lvgl.h"
+#include "settings_store.h"
 
 typedef struct {
     const char *active_screen;
@@ -20,16 +21,7 @@ typedef struct {
     char battery_label[4];
     bool battery_absent;
     bool battery_charging;
-    int boot_muted;
-    int rotation;
-    int voice_mode;
-    int saved_boot_muted;
-    int saved_rotation;
-    int saved_voice_mode;
-    int indicator;
-    int saved_indicator;
-    int brightness;
-    int saved_brightness;
+    settings_snapshot_t settings;
 } ui_debug_state_t;
 
 bool ui_debug_get_state(ui_debug_state_t *state);

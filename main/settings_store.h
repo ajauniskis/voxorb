@@ -84,5 +84,21 @@ uint8_t settings_store_brightness(void);
 // Saves the Low/Medium/High preset for the display to apply.
 void settings_store_set_brightness(uint8_t preset);
 
-// Effective boot preferences in NVS (including defaults), or -1 on a read error.
-void settings_store_read_saved(int *boot_muted, int *rotation, int *voice_mode, int *brightness, int *indicator);
+// Each field is -1 when unavailable. Rotation is in quarter turns.
+typedef struct {
+    int boot_muted;
+    int rotation;
+    int voice_mode;
+    int brightness;
+    int indicator;
+} settings_values_t;
+
+typedef struct {
+    settings_values_t current;
+    settings_values_t saved;
+} settings_snapshot_t;
+
+extern const settings_values_t SETTINGS_UNAVAILABLE;
+
+// Read fresh preferences and the running Mode. Hold the display lock once the UI starts.
+settings_snapshot_t settings_store_snapshot(void);

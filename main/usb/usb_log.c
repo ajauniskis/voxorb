@@ -112,23 +112,28 @@ static bool add_optional_number(cJSON *object, const char *name, int value)
                      : cJSON_AddNumberToObject(object, name, value) != NULL;
 }
 
+static bool add_settings_values(cJSON *object, settings_values_t values)
+{
+    static const char *const indicators[] = {"line", "bars", "wave"};
+    static const char *const brightness[] = {"low", "medium", "high"};
+    return add_optional_bool(object, "boot_muted", values.boot_muted) &&
+           add_optional_number(object, "rotation_degrees", values.rotation * 90) &&
+           (values.voice_mode < 0 ? cJSON_AddNullToObject(object, "mode")
+                                  : cJSON_AddStringToObject(object, "mode", values.voice_mode ? "voice" : "raw")) &&
+           (values.indicator < 0 ? cJSON_AddNullToObject(object, "indicator")
+                                 : cJSON_AddStringToObject(object, "indicator", indicators[values.indicator])) &&
+           (values.brightness < 0 ? cJSON_AddNullToObject(object, "brightness")
+                                  : cJSON_AddStringToObject(object, "brightness", brightness[values.brightness]));
+}
+
 static bool add_display_state(cJSON *root)
 {
     cJSON *ui = cJSON_AddObjectToObject(root, "ui");
     cJSON *settings = cJSON_AddObjectToObject(root, "settings");
     cJSON *current = cJSON_AddObjectToObject(settings, "current");
     cJSON *saved = cJSON_AddObjectToObject(settings, "saved");
-    ui_debug_state_t state = {
-        .boot_muted = -1, .rotation = -1, .voice_mode = -1,
-        .saved_boot_muted = -1, .saved_rotation = -1, .saved_voice_mode = -1,
-        .indicator = -1, .saved_indicator = -1,
-        .brightness = -1, .saved_brightness = -1,
-    };
+    ui_debug_state_t state = {0};
     const bool readable = ui_debug_get_state(&state);
-    const int rotation = state.rotation < 0 ? -1 : state.rotation * 90;
-    const int saved_rotation = state.saved_rotation < 0 ? -1 : (state.saved_rotation & 3) * 90;
-    const char *indicator_names[] = {"line", "bars", "wave"};
-    const char *brightness_names[] = {"low", "medium", "high"};
     const char *options = "{\"boot_muted\":[false,true],\"rotation_degrees\":[0,90,180,270],"
                           "\"indicator\":[\"line\",\"bars\",\"wave\"],"
                           "\"brightness\":[\"low\",\"medium\",\"high\"]"
@@ -151,30 +156,8 @@ static bool add_display_state(cJSON *root)
            add_optional_bool(ui, "battery_absent_icon", state.mic_mode ? state.battery_absent : -1) &&
            add_optional_bool(ui, "battery_charging_icon", state.mic_mode ? state.battery_charging : -1) &&
            cJSON_AddRawToObject(settings, "options", options) &&
-           add_optional_bool(current, "boot_muted", state.boot_muted) &&
-           add_optional_number(current, "rotation_degrees", rotation) &&
-#if CONFIG_VOXORB_DIAGNOSTIC_STEREO
-           cJSON_AddNullToObject(current, "mode") &&
-#else
-           (state.voice_mode < 0 ? cJSON_AddNullToObject(current, "mode")
-                                 : cJSON_AddStringToObject(current, "mode",
-                                                           state.voice_mode ? "voice" : "raw")) &&
-#endif
-           (state.indicator < 0 ? cJSON_AddNullToObject(current, "indicator")
-                                : cJSON_AddStringToObject(current, "indicator", indicator_names[state.indicator])) &&
-           (state.saved_indicator < 0 ? cJSON_AddNullToObject(saved, "indicator")
-                                      : cJSON_AddStringToObject(saved, "indicator", indicator_names[state.saved_indicator])) &&
-           (state.brightness < 0 || state.brightness > 2
-                ? cJSON_AddNullToObject(current, "brightness")
-                : cJSON_AddStringToObject(current, "brightness", brightness_names[state.brightness])) &&
-           add_optional_bool(saved, "boot_muted", state.saved_boot_muted) &&
-           add_optional_number(saved, "rotation_degrees", saved_rotation) &&
-           (state.saved_voice_mode < 0 ? cJSON_AddNullToObject(saved, "mode")
-                                       : cJSON_AddStringToObject(saved, "mode",
-                                                                 state.saved_voice_mode ? "voice" : "raw")) &&
-           (state.saved_brightness < 0 || state.saved_brightness > 2
-                ? cJSON_AddNullToObject(saved, "brightness")
-                : cJSON_AddStringToObject(saved, "brightness", brightness_names[state.saved_brightness]));
+           add_settings_values(current, readable ? state.settings.current : SETTINGS_UNAVAILABLE) &&
+           add_settings_values(saved, readable ? state.settings.saved : SETTINGS_UNAVAILABLE);
 }
 
 static unsigned cpu_busy_percent(void)

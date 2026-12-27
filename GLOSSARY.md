@@ -50,7 +50,13 @@ The on-device animation shown while VoxOrb starts.
 The on-device screen showing microphone mute and streaming state, the audio level, the selected Indicator, the running Mode, and battery status while a USB host is ready. During a stream, the panel dims after 30 seconds without touch and stays lit. After one idle minute with no stream, the panel blanks until touch, a stream, or PWR.
 
 **Settings screen**:
-The on-device screen for changing saved preferences, opened or closed with the PWR key.
+The on-device screen for changing preferences, opened or closed with the PWR key.
+
+**Current settings**:
+The values VoxOrb uses now, including the running **Mode**. A change can remain active even if saving it fails.
+
+**Saved settings**:
+The preferences VoxOrb will try to use at the next boot. A preference with no saved choice takes its default, while an unreadable preference is reported as unavailable.
 
 **No-host message**:
 The temporary message shown when no USB host is ready.
