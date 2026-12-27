@@ -394,15 +394,7 @@ bool ui_debug_get_state(ui_debug_state_t *state)
         return false;
     }
 
-    *state = (ui_debug_state_t){
-        .boot_muted = settings_store_boot_muted(),
-        .rotation = settings_store_rotation(),
-    };
-    settings_store_read_saved(&state->saved_boot_muted, &state->saved_rotation, &state->saved_voice_mode,
-                              &state->saved_brightness, &state->saved_indicator);
-    state->indicator = settings_store_indicator();
-    state->brightness = settings_store_brightness();
-    state->voice_mode = audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE;
+    *state = (ui_debug_state_t){ .settings = settings_store_snapshot() };
     if (ready) {
         if (s_boot_bars) {
             state->active_screen = s_boot.result > BOOT_READY ? "boot_error" : "boot";

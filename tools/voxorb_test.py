@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 C_TESTS = {
     "audio_capture": ["main/audio_capture.c", "main/voice.c", "main/usb/mic_volume.c"],
     "settings": ["main/settings.c"],
+    "settings_store": ["main/settings_store.c"],
     "screen_policy": ["main/screen_policy.c"],
     "battery_gauge": ["main/battery_gauge.c"],
     "usb_upload": ["main/usb/usb_upload.c", "main/usb/usb_update_receive.c"],
@@ -74,8 +75,8 @@ def main():
             (Path(directory) / "sdkconfig.h").write_text("")
             for name, sources in C_TESTS.items():
                 variants = [(name, [])]
-                if name == "settings":
-                    variants.append(("settings-diag", ["-DCONFIG_VOXORB_DIAGNOSTIC_STEREO=1"]))
+                if name in ("settings", "settings_store"):
+                    variants.append((f"{name}-diag", ["-DCONFIG_VOXORB_DIAGNOSTIC_STEREO=1"]))
                 for variant, flags in variants:
                     print(f"Running C test {variant}", flush=True)
                     binary = Path(directory) / variant
