@@ -219,7 +219,45 @@ static void test_raw_volume_survives_stream_lifecycle(void)
     assert(audio_capture_set_volume(0));
 }
 
-static void test_inactive_usb_pulls_do_not_expose_or_consume_audio(void)
+static void assert_idle_capture(void)
+{
+    static const audio_capture_frame_t block[AUDIO_CAPTURE_CAPACITY + 1];
+    const unsigned before = audio_capture_stats().overrun_frames;
+    submit_current(block, AUDIO_CAPTURE_CAPACITY + 1);
+    assert(audio_capture_stats().overrun_frames == before);
+    audio_capture_frame_t queued;
+    assert(audio_capture_read(&queued, 1) == 0);
+}
+
+static void suspend_during_fetch(void)
+{
+    audio_capture_usb_transition(MICROPHONE_STREAM_SUSPENDED, 17000005);
+}
+
+static void test_idle_capture_drops_codec_input(void)
+{
+    audio_capture_set_muted(false);
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 17000000);
+    assert_idle_capture();
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 17000001);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_DESELECTED, 17000002);
+    assert_idle_capture();
+
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 17000003);
+    const audio_capture_frame_t input[] = {{{300, 0}}, {{300, 0}}, {{300, 0}}};
+    submit_current(input, 3);
+    voice_test_step(17000004, NULL, suspend_during_fetch);
+    int16_t mono[3];
+    assert(voice_read_mono(mono, 3) == 0);
+    assert_idle_capture();
+    audio_capture_usb_transition(MICROPHONE_STREAM_RESUMED, 17000006);
+    audio_capture_usb_transition(MICROPHONE_STREAM_UNMOUNTED, 17000007);
+    assert_idle_capture();
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+}
+
+static void test_inactive_usb_pulls_return_silence(void)
 {
     const audio_capture_frame_t frame = {{100, 100}};
     audio_capture_frame_t queued;
@@ -235,14 +273,14 @@ static void test_inactive_usb_pulls_do_not_expose_or_consume_audio(void)
     assert(audio_capture_read_stereo(stereo, 1, 16000004) == 0);
     assert(stereo[0] == 0 && stereo[1] == 0);
     assert(!audio_capture_meter(16000004).streaming);
-    assert(audio_capture_read(&queued, 1) == 1 && queued.pcm[0] == 100);
+    assert(audio_capture_read(&queued, 1) == 0);
 
     audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 16000005);
     audio_capture_usb_transition(MICROPHONE_STREAM_SUSPENDED, 16000006);
     submit_current(&frame, 1);
     mono = 99;
     assert(audio_capture_read_mono(&mono, 1, 16000007) == 0 && mono == 0);
-    assert(audio_capture_read(&queued, 1) == 1);
+    assert(audio_capture_read(&queued, 1) == 0);
     audio_capture_usb_transition(MICROPHONE_STREAM_RESUMED, 16000008);
     submit_current(&frame, 1);
     assert(audio_capture_read_mono(&mono, 1, 16000009) == 1 && mono == 400);
@@ -357,7 +395,8 @@ int main(void)
     test_mic_volume_requests();
     test_voice_volume_applies_to_queued_samples();
     test_raw_volume_survives_stream_lifecycle();
-    test_inactive_usb_pulls_do_not_expose_or_consume_audio();
+    test_idle_capture_drops_codec_input();
+    test_inactive_usb_pulls_return_silence();
 }
 
 // Host NS is an identity stub. Constant slot 0 = 300, slot 1 = 0:
