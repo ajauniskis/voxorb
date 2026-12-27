@@ -1,7 +1,5 @@
 #include "mic_mute.h"
 
-#include <stdatomic.h>
-
 #include "audio_capture.h"
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev_defaults.h"
@@ -11,10 +9,9 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "settings_store.h"
+#include "mute_platform.h"
 #include "tusb.h"
 #include "uac_descriptors.h"
-#include "usb/usb_host.h"
 
 static const char *TAG = "voxorb_mute";
 
@@ -25,12 +22,6 @@ enum {
     ES8311_DAC_MUTE_REGISTER = 0x31,
     ES8311_DAC_MUTE_MASK = 0x60,
 };
-
-typedef enum {
-    CUE_STOP,
-    CUE_DOWNSTEP,
-    CUE_UPSTEP,
-} cue_t;
 
 typedef struct {
     cue_t cue;
@@ -46,10 +37,6 @@ extern const uint8_t upstep_pcm_end[] asm("_binary_upstep_pcm_end");
 // Keep the shared state and the latest cue in the same order across both controls.
 static SemaphoreHandle_t mute_lock;
 static QueueHandle_t cue_requests;
-static atomic_bool waiting_for_host;
-// Strict boot muted: host unmutes are ignored until a tap.
-static atomic_bool boot_held;
-static bool notification_pending;
 
 void mic_mute_init(void)
 {
@@ -61,61 +48,26 @@ void mic_mute_init(void)
     mic_mute_wait_for_host();
 }
 
-static void set_muted_locked(bool muted, bool play_cue)
-{
-    if (audio_capture_set_muted(muted) && play_cue) {
-        const cue_request_t request = {
-            .cue = muted ? CUE_DOWNSTEP : CUE_UPSTEP,
-            .play_at = esp_timer_get_time() + CUE_SETTLE_US,
-        };
-        xQueueOverwrite(cue_requests, &request);
-    }
-}
-
-void mic_mute_set(bool muted)
+void mute_lock_acquire(void)
 {
     xSemaphoreTake(mute_lock, portMAX_DELAY);
-    if (!muted && atomic_load(&boot_held)) {
-        // Ignore the host unmute and re-announce the mute so the host re-reads the real state.
-        notification_pending = true;
-    } else {
-        set_muted_locked(muted, !mic_mute_is_waiting());
-        atomic_store(&waiting_for_host, false);
-    }
+}
+
+void mute_lock_release(void)
+{
     xSemaphoreGive(mute_lock);
 }
 
-void mic_mute_toggle(void)
+void mute_queue_cue(cue_t cue)
 {
-    xSemaphoreTake(mute_lock, portMAX_DELAY);
-    if (usb_host_ready()) {
-        set_muted_locked(!audio_capture_is_muted(), true);
-        atomic_store(&waiting_for_host, false);
-        atomic_store(&boot_held, false);
-        notification_pending = true;
-    }
-    xSemaphoreGive(mute_lock);
-}
-
-void mic_mute_wait_for_host(void)
-{
-    xSemaphoreTake(mute_lock, portMAX_DELAY);
-    audio_capture_reset_muted();
-    // Boot muted skips the host sync: the mic stays muted until a tap. Host unmutes are ignored meanwhile.
-    atomic_store(&waiting_for_host, !settings_store_boot_muted());
-    atomic_store(&boot_held, settings_store_boot_muted());
-    notification_pending = false;
-    const cue_request_t request = { .cue = CUE_STOP };
+    const cue_request_t request = {
+        .cue = cue,
+        .play_at = cue == CUE_STOP ? 0 : esp_timer_get_time() + CUE_SETTLE_US,
+    };
     xQueueOverwrite(cue_requests, &request);
-    xSemaphoreGive(mute_lock);
 }
 
-bool mic_mute_is_waiting(void)
-{
-    return atomic_load(&waiting_for_host);
-}
-
-void mic_mute_notify_host(void)
+bool mute_send_notification(void)
 {
 #if CFG_TUD_AUDIO_ENABLE_INTERRUPT_EP
     // Master-channel CUR tells the host to reread the Feature Unit's mute controls.
@@ -124,11 +76,9 @@ void mic_mute_notify_host(void)
         .wValue_cs = AUDIO_FU_CTRL_MUTE,
         .wIndex_entity_id = UAC2_ENTITY_MIC_FEATURE_TERMINAL,
     };
-    xSemaphoreTake(mute_lock, portMAX_DELAY);
-    if (notification_pending && usb_host_ready() && tud_audio_int_write(&notification)) {
-        notification_pending = false;
-    }
-    xSemaphoreGive(mute_lock);
+    return tud_audio_int_write(&notification);
+#else
+    return false;
 #endif
 }
 

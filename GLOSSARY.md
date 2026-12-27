@@ -30,7 +30,7 @@ The microphone state in which captured sound is withheld from the host. The on-d
 _Avoid_: Pause, which can mean the host has stopped streaming.
 
 **Waiting for host mute**:
-The on-screen wait after boot or USB reconnection while the microphone stays muted until the USB host writes mute.
+When **Boot muted** is off, the microphone stays muted after boot or USB reconnection until the **USB host** writes its mute state or the user taps the microphone. The first host write during this wait is silent.
 
 **Volume**:
 The USB host capture level for the microphone input.
@@ -62,7 +62,7 @@ The preferences VoxOrb will try to use at the next boot. A preference with no sa
 The temporary message shown when no USB host is ready.
 
 **Boot muted**:
-The saved preference that keeps the microphone muted until an on-device tap after connection, even if the host requests unmute.
+The preference that keeps the microphone muted until an on-device tap, even if the **USB host** requests unmute. Changes take effect at boot or USB reconnection, while suspend and resume preserve **Mute**.
 
 **Display rotation**:
 The saved orientation of the screen and its touch controls, in quarter turns.

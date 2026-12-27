@@ -1,4 +1,4 @@
-set(srcs "main.c" "audio_capture.c" "battery.c" "battery_gauge.c" "mic_mute.c" "screen_policy.c" "settings.c" "settings_store.c" "settings_display.c" "ui.c" "voice.c" "usb/usb_descriptors.c" "usb/mic_volume.c" "usb/usb_host.c" "usb/usb_update.c" "usb/usb_update_receive.c" "usb/usb_upload.c" "usb/usb_upload_esp.c")
+set(srcs "main.c" "audio_capture.c" "battery.c" "battery_gauge.c" "mic_mute.c" "mute_policy.c" "screen_policy.c" "settings.c" "settings_store.c" "settings_display.c" "ui.c" "voice.c" "usb/usb_descriptors.c" "usb/mic_volume.c" "usb/usb_host.c" "usb/usb_update.c" "usb/usb_update_receive.c" "usb/usb_upload.c" "usb/usb_upload_esp.c")
 if(CONFIG_VOXORB_USB_CDC_LOG)
     list(APPEND srcs "usb/usb_log.c")
 endif()

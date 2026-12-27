@@ -15,7 +15,7 @@ C_TESTS = {
     "screen_policy": ["main/screen_policy.c"],
     "battery_gauge": ["main/battery_gauge.c"],
     "usb_upload": ["main/usb/usb_upload.c", "main/usb/usb_update_receive.c"],
-    "usb_host": ["main/usb/usb_host.c", "main/audio_capture.c", "main/voice.c"],
+    "usb_host": ["main/usb/usb_host.c", "main/mute_policy.c", "main/audio_capture.c", "main/voice.c"],
 }
 
 
