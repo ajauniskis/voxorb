@@ -1,5 +1,7 @@
 #include "settings_store.h"
 
+#include <stdatomic.h>
+
 #include "audio_capture.h"
 #include "sdkconfig.h"
 #include "esp_log.h"
@@ -9,7 +11,8 @@
 static const char *TAG = "voxorb_settings";
 static const char *NAMESPACE = "voxorb";
 
-static bool s_boot_muted;
+// USB mount reads this while the Settings screen can change it.
+static atomic_bool s_boot_muted;
 static bool s_voice_mode;
 static uint8_t s_rotation;
 static uint8_t s_brightness;
