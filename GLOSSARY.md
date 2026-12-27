@@ -29,6 +29,12 @@ The mono audio input VoxOrb presents to the host, formed from the board's two bu
 The microphone state in which captured sound is withheld from the host. The on-device control and the host's microphone mute control share this state.
 _Avoid_: Pause, which can mean the host has stopped streaming.
 
+**Waiting for host mute**:
+The on-screen wait after boot or USB reconnection while the microphone stays muted until the USB host writes mute.
+
+**Volume**:
+The USB host capture level for the microphone input.
+
 **Audio level**:
 The peak level of microphone audio during a short measurement window, shown while streaming and unmuted.
 
@@ -37,14 +43,17 @@ A short audible tone indicating a change to the microphone's mute state.
 
 ## Screen and settings
 
+**Startup**:
+The on-device animation shown while VoxOrb starts.
+
 **Microphone screen**:
-The on-device screen showing microphone mute and streaming state, the audio level, the running Mode, and battery status while a USB host is ready. During a stream, the panel dims after 30 seconds without touch and stays lit. After one idle minute with no stream, the panel blanks until touch, a stream, or PWR.
+The on-device screen showing microphone mute and streaming state, the audio level, the selected Indicator, the running Mode, and battery status while a USB host is ready. During a stream, the panel dims after 30 seconds without touch and stays lit. After one idle minute with no stream, the panel blanks until touch, a stream, or PWR.
 
 **Settings screen**:
 The on-device screen for changing saved preferences, opened or closed with the PWR key.
 
 **No-host message**:
-The temporary message shown after a tap or after closing Settings when no USB host is ready.
+The temporary message shown when no USB host is ready.
 
 **Boot muted**:
 The saved preference that keeps the microphone muted until an on-device tap after connection, even if the host requests unmute.
@@ -54,6 +63,9 @@ The saved orientation of the screen and its touch controls, in quarter turns.
 
 **Brightness**:
 The saved Low, Medium, or High panel level used while the microphone screen, Settings, or the No-host message is shown. Medium is the default when no choice is saved. Streaming dim uses a lower readable level capped at this choice.
+
+**Indicator**:
+The saved Line, Sound bars, or Sound wave choice for showing Audio level.
 
 **Mode**:
 The saved Raw or Voice choice for the microphone input. Raw is the averaged mix. Voice is single-slot noise suppression. The running Mode can fall back to Raw if Voice cannot start.
