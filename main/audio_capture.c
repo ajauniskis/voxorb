@@ -192,13 +192,14 @@ void audio_capture_usb_transition(microphone_stream_event_t event, int64_t now_u
 {
     capture_lock_acquire();
     usb_state_changed_us = now_us;
+    // Retire queued and in-flight work even when the meter lingers after close.
+    discard_queued_audio();
     switch (event) {
         case MICROPHONE_STREAM_MOUNTED:
             usb_interface_selected = false;
             // fall through
         case MICROPHONE_STREAM_RESUMED:
             usb_host_awake = true;
-            discard_queued_audio();
             break;
         case MICROPHONE_STREAM_UNMOUNTED:
             usb_interface_selected = false;
@@ -208,7 +209,6 @@ void audio_capture_usb_transition(microphone_stream_event_t event, int64_t now_u
             break;
         case MICROPHONE_STREAM_INTERFACE_SELECTED:
             usb_interface_selected = true;
-            discard_queued_audio();
             break;
         case MICROPHONE_STREAM_INTERFACE_DESELECTED:
             usb_interface_selected = false;
@@ -272,10 +272,16 @@ unsigned audio_capture_input_generation(void)
     return generation;
 }
 
+// The codec keeps draining I2S even when USB has no consumer.
+static bool usb_stream_open(void)
+{
+    return usb_host_awake && usb_interface_selected;
+}
+
 void audio_capture_submit(const audio_capture_frame_t *frames, size_t count, unsigned generation)
 {
     capture_lock_acquire();
-    if (generation != input_generation || audio_capture_is_muted()) {
+    if (generation != input_generation || audio_capture_is_muted() || !usb_stream_open()) {
         capture_lock_release();
         return;
     }
@@ -360,13 +366,11 @@ static bool usb_pull_ready(size_t count, size_t sample_count, int16_t *samples, 
         return false;
     }
     // A late callback can arrive after suspend or alternate-setting close.
-    // Leave queued samples untouched until a live stream can consume them.
-    if (!usb_host_awake || !usb_interface_selected) {
+    if (!usb_stream_open()) {
         memset(samples, 0, sample_count * sizeof(*samples));
         return false;
     }
-    *current_pull = usb_host_awake && usb_interface_selected &&
-                    pull_us > usb_state_changed_us && count;
+    *current_pull = pull_us > usb_state_changed_us && count;
     if (*current_pull) {
         if (!is_streaming(pull_us)) {
             reset_meter();
