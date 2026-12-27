@@ -359,6 +359,12 @@ static bool usb_pull_ready(size_t count, size_t sample_count, int16_t *samples, 
         memset(samples, 0, sample_count * sizeof(*samples));
         return false;
     }
+    // A late callback can arrive after suspend or alternate-setting close.
+    // Leave queued samples untouched until a live stream can consume them.
+    if (!usb_host_awake || !usb_interface_selected) {
+        memset(samples, 0, sample_count * sizeof(*samples));
+        return false;
+    }
     *current_pull = usb_host_awake && usb_interface_selected &&
                     pull_us > usb_state_changed_us && count;
     if (*current_pull) {

@@ -219,6 +219,35 @@ static void test_raw_volume_survives_stream_lifecycle(void)
     assert(audio_capture_set_volume(0));
 }
 
+static void test_inactive_usb_pulls_do_not_expose_or_consume_audio(void)
+{
+    const audio_capture_frame_t frame = {{100, 100}};
+    audio_capture_frame_t queued;
+    int16_t mono = 99, stereo[2] = {99, 99};
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 16000000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 16000001);
+    audio_capture_set_muted(false);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+    submit_current(&frame, 1);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_DESELECTED, 16000002);
+    assert(audio_capture_read_mono(&mono, 1, 16000003) == 0 && mono == 0);
+    assert(audio_capture_read_stereo(stereo, 1, 16000004) == 0);
+    assert(stereo[0] == 0 && stereo[1] == 0);
+    assert(!audio_capture_meter(16000004).streaming);
+    assert(audio_capture_read(&queued, 1) == 1 && queued.pcm[0] == 100);
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 16000005);
+    audio_capture_usb_transition(MICROPHONE_STREAM_SUSPENDED, 16000006);
+    submit_current(&frame, 1);
+    mono = 99;
+    assert(audio_capture_read_mono(&mono, 1, 16000007) == 0 && mono == 0);
+    assert(audio_capture_read(&queued, 1) == 1);
+    audio_capture_usb_transition(MICROPHONE_STREAM_RESUMED, 16000008);
+    submit_current(&frame, 1);
+    assert(audio_capture_read_mono(&mono, 1, 16000009) == 1 && mono == 400);
+}
+
 static void test_stereo_raw_slots(void);
 static void test_voice_mono_from_slot0(void);
 static void test_voice_mute_zeros(void);
@@ -258,6 +287,8 @@ int main(void)
         {{-32768, 32767}}, {{1000, -500}}, {{10000, 10000}}, {{-10000, -10000}},
     };
     int16_t mono[4];
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 0);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 0);
     submit_current(input, 4);
     assert(audio_capture_read_mono(mono, 4, 1) == 4);
     assert(mono[0] == 0);
@@ -324,6 +355,7 @@ int main(void)
     test_mic_volume_requests();
     test_voice_volume_applies_to_queued_samples();
     test_raw_volume_survives_stream_lifecycle();
+    test_inactive_usb_pulls_do_not_expose_or_consume_audio();
 }
 
 // Host NS is an identity stub. Constant slot 0 = 300, slot 1 = 0:
