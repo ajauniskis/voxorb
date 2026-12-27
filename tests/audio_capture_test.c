@@ -250,6 +250,7 @@ static void test_inactive_usb_pulls_do_not_expose_or_consume_audio(void)
 
 static void test_stereo_raw_slots(void);
 static void test_voice_mono_from_slot0(void);
+static void test_voice_output_burst(void);
 static void test_voice_mute_zeros(void);
 static void test_voice_failure_falls_back_to_raw(void);
 static void test_voice_runtime_fallback_reads_raw(void);
@@ -344,6 +345,7 @@ int main(void)
     test_in_flight_codec_reads();
     test_stereo_raw_slots();
     test_voice_mono_from_slot0();
+    test_voice_output_burst();
     test_voice_mute_zeros();
     test_voice_failure_falls_back_to_raw();
     test_voice_runtime_fallback_reads_raw();
@@ -383,6 +385,26 @@ static void test_voice_mono_from_slot0(void)
     assert(audio_capture_read_mono(later, 3, 7000003) == 3);
     assert(later[0] == 1200);
     assert(later[1] == 1000 && later[2] == 800);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+}
+
+static void test_voice_output_burst(void)
+{
+    const audio_capture_frame_t input[] = {{{300, 0}}, {{300, 0}}, {{300, 0}}};
+    int16_t mono[3 * 1024];
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 7500000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 7500001);
+    audio_capture_set_muted(false);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    // The host stub produces one 16 kHz sample per step. Queue a full AFE
+    // chunk before USB polls, including all three upsampled frames per sample.
+    for (int i = 0; i < 1024; ++i) {
+        submit_current(input, 3);
+        voice_test_step(7500002 + i, NULL, NULL);
+    }
+    assert(audio_capture_read_mono(mono, 3 * 1024, 7564002) == 3 * 1024);
+    assert(mono[0] == 1200 && mono[3 * 1024 - 1] == 1200);
     assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
 }
 

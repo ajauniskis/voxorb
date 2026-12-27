@@ -109,14 +109,13 @@ size_t afe_replay_process(const char *config, const int16_t *stereo_48k, size_t 
         }
     }
 
-    afe_config_t *afe_config = afe_config_init(format, NULL, AFE_TYPE_VC, AFE_MODE_HIGH_PERF);
+    afe_config_t *afe_config = afe_config_init(format, NULL, AFE_TYPE_FD, AFE_MODE_HIGH_PERF);
     if (!afe_config) {
         heap_caps_free(feed_src);
         snprintf(error, error_size, "afe_config_init failed");
         return 0;
     }
     afe_config->aec_init = false;
-    // ESP-SR 2.6.2 prioritizes SE over NS on two-mic input, and uses only the first mic if SE is off.
     afe_config->se_init = channels == 2;
     afe_config->vad_init = false;
     afe_config->wakenet_init = false;
