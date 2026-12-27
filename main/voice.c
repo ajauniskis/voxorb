@@ -22,6 +22,8 @@ static atomic_flag voice_lock = ATOMIC_FLAG_INIT;
 #endif
 
 enum {
+    // Drain AFE bursts ahead of the priority-5 capture and USB workers.
+    VOICE_WORKER_PRIORITY = 6,
     VOICE_STALL_US = 500000,
     VOICE_FEED_LIMIT = 1024,
     CAPTURE_BATCH = 48,
@@ -57,6 +59,8 @@ static unsigned slot_frames;
 static int16_t output[AUDIO_CAPTURE_CAPACITY];
 static unsigned output_read;
 static unsigned output_write;
+static bool output_primed;
+static unsigned output_start_frames;
 static int16_t last_16k;
 static bool have_last_16k;
 static int64_t last_fetch_us;
@@ -95,6 +99,7 @@ static void clear_queues(void)
     slot_frames = 0;
     slot_sum = 0;
     output_read = output_write = 0;
+    output_primed = false;
     have_last_16k = false;
     stamp_read = stamp_write = 0;
     last_fetch_us = 0;
@@ -318,7 +323,10 @@ size_t voice_read_mono(int16_t *samples, size_t count)
     size_t copied = 0;
     lock_voice();
     if (voice_is_running()) {
-        while (copied < count && output_read != output_write) {
+        if (output_write - output_read >= output_start_frames) {
+            output_primed = true;
+        }
+        while (output_primed && copied < count && output_read != output_write) {
             samples[copied++] = output[output_read++ % AUDIO_CAPTURE_CAPACITY];
         }
     }
@@ -357,7 +365,7 @@ static void engine_feed(void)
 
 static voice_result_t engine_fetch(void)
 {
-    const afe_fetch_result_t *result = afe->fetch_with_delay(afe_data, pdMS_TO_TICKS(50));
+    const afe_fetch_result_t *result = afe->fetch_with_delay(afe_data, pdMS_TO_TICKS(10));
     if (!result || result->data_size <= 0) {
         return (voice_result_t){0};
     }
@@ -409,7 +417,7 @@ static bool start_worker(TaskFunction_t work, const char *name, unsigned stack, 
     if (!*done) {
         return false;
     }
-    if (xTaskCreate(work, name, stack, *done, 5, NULL) != pdPASS) {
+    if (xTaskCreate(work, name, stack, *done, VOICE_WORKER_PRIORITY, NULL) != pdPASS) {
         vSemaphoreDelete(*done);
         *done = NULL;
         return false;
@@ -458,12 +466,13 @@ static bool engine_stop(void)
 
 static bool engine_open(void)
 {
-    afe_config_t *config = afe_config_init("M", NULL, AFE_TYPE_VC, AFE_MODE_HIGH_PERF);
+    afe_config_t *config = afe_config_init("M", NULL, AFE_TYPE_FD, AFE_MODE_HIGH_PERF);
     if (!config) {
         report_failure("AFE configuration failed");
         return false;
     }
     config->aec_init = false;
+    config->afe_perferred_priority = VOICE_WORKER_PRIORITY;
     config->se_init = false;
     config->vad_init = false;
     config->wakenet_init = false;
@@ -483,6 +492,8 @@ static bool engine_open(void)
     const int chunk = afe->get_feed_chunksize(afe_data);
     if (chunk > 0 && chunk <= VOICE_FEED_LIMIT && afe->get_feed_channel_num(afe_data) == 1) {
         feed_chunk = (unsigned)chunk;
+        // Reserve 10 ms beyond one upsampled chunk for jitter between AFE bursts.
+        output_start_frames = feed_chunk * 3 + AUDIO_CAPTURE_SAMPLE_RATE / 100;
         feed_buffer = heap_caps_malloc(feed_chunk * sizeof(*feed_buffer), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     }
     if (!feed_buffer) {
@@ -508,6 +519,7 @@ static bool engine_open(void)
         return false;
     }
     feed_chunk = 1;
+    output_start_frames = 3;
     feed_buffer = &feed_sample;
     return true;
 }

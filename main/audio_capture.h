@@ -6,7 +6,7 @@
 
 enum {
     AUDIO_CAPTURE_SAMPLE_RATE = 48000,
-    AUDIO_CAPTURE_CAPACITY = 2048,
+    AUDIO_CAPTURE_CAPACITY = 4096,
 };
 
 typedef struct {

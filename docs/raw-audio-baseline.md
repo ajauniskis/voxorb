@@ -62,7 +62,7 @@ Document the keyboard model, placement, typing sequence, and measured speech and
 
 Replay each stereo take on the ESP32-S3 diagnostic firmware. Input is downsampled from 48 kHz to 16 kHz by averaging groups of three frames. AEC is off because the takes have no playback reference. Compare:
 
-ESP-SR 2.6.2 prioritizes SE(BSS) over NS on two-microphone input. If SE is off, AFE uses only the first microphone. Dual-slot configs therefore run SE, not WebRTC NS. Single-slot configs run WebRTC NS. Dual-slot SE uses PCM slot order; do not attribute those results to a physical microphone until mapping is confirmed.
+Dual-slot replay enables source separation (BSS) with WebRTC noise suppression off. Single-slot replay enables WebRTC noise suppression. The two slots follow PCM wire order. Physical microphone mapping remains unconfirmed.
 
 | Config | Input | Processing | AGC |
 | --- | --- | --- | --- |
@@ -77,7 +77,7 @@ ESP-SR 2.6.2 prioritizes SE(BSS) over NS on two-microphone input. If SE is off, 
 uv run --locked voxorb eval replay eval-local/take.wav eval-local/take-mm-se.wav --config mm-se
 ```
 
-Record the ESP-SR version (`espressif/esp-sr` 2.6.2), AFE type `AFE_TYPE_VC`, the processing above, and the 48→16 kHz conversion. Replay accepts takes of at most 30 seconds. If a configuration fails, keep the raw baseline and record the error.
+Record the ESP-SR version (`espressif/esp-sr` 3.0.0), AFE type `AFE_TYPE_FD`, the processing above, and the 48→16 kHz conversion. Replay accepts takes of at most 30 seconds. If a configuration fails, keep the raw baseline and record the error.
 
 ## Scoring
 
