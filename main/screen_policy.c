@@ -8,6 +8,24 @@ enum {
     METER_WINDOW_US = 100000,
 };
 
+boot_result_t boot_screen_step(boot_screen_t *boot, int64_t now_us, boot_result_t result)
+{
+    const int64_t elapsed = now_us - boot->started_us;
+    if (boot->result == BOOT_PENDING && elapsed >= 1000000) {
+        if (result != BOOT_PENDING || elapsed >= 10000000) {
+            boot->result = result == BOOT_PENDING ? BOOT_TIMEOUT : result;
+            boot->exit_us = now_us;
+        }
+    }
+    return boot->exit_us && now_us - boot->exit_us >= BOOT_EXIT_US ? boot->result : BOOT_PENDING;
+}
+
+void screen_policy_boot_complete(screen_policy_t *policy, int64_t now_us)
+{
+    // The first refresh cancels this immediately if USB is already awake.
+    policy->no_host_until_us = now_us + NO_HOST_DURATION_US;
+}
+
 static void note_activity(screen_policy_t *policy, int64_t now_us)
 {
     policy->idle_activity_us = now_us;

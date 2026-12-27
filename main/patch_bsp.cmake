@@ -11,6 +11,13 @@ string(FIND "${bsp_text}" "${start_dimmed}" start_dimmed_pos)
 if(panel_dimmed_pos LESS 0 OR start_dimmed_pos LESS 0)
     message(FATAL_ERROR "Unsupported Waveshare BSP brightness initialization")
 endif()
+# The SPI driver stages PSRAM pixels in internal DMA memory. A 50-row transfer
+# needs 46,600 contiguous bytes and can fail once Voice starts. Cap at 14,912.
+string(REPLACE ".buffer_height = 50," ".buffer_height = 16," bsp_text "${bsp_text}")
+string(FIND "${bsp_text}" ".buffer_height = 16," buffer_height_pos)
+if(buffer_height_pos LESS 0)
+    message(FATAL_ERROR "Unsupported Waveshare BSP display buffer height")
+endif()
 # Expose the touch handle so settings can remap touch when the panel rotates. Applied once; the
 # anchor stays in the file, so check for the accessor before inserting it again.
 if(NOT bsp_text MATCHES "bsp_display_touch_handle")

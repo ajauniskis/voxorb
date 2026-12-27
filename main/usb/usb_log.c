@@ -136,7 +136,7 @@ static bool add_display_state(cJSON *root)
                           ",\"mode\":[\"raw\",\"voice\"]"
 #endif
                           "}";
-    return cJSON_AddRawToObject(ui, "screens", "[\"microphone\",\"settings\",\"no_host\",\"blank\"]") &&
+    return cJSON_AddRawToObject(ui, "screens", "[\"boot\",\"boot_error\",\"microphone\",\"settings\",\"no_host\",\"blank\"]") &&
            (state.active_screen ? cJSON_AddStringToObject(ui, "active_screen", state.active_screen)
                                 : cJSON_AddNullToObject(ui, "active_screen")) &&
            cJSON_AddBoolToObject(ui, "readable", readable) &&
