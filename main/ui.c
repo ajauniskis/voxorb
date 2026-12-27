@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include <math.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -55,7 +56,13 @@ static lv_obj_t *s_audio_mode;
 static lv_obj_t *s_battery_numbers[sizeof(battery_text_offsets) / sizeof(battery_text_offsets[0])];
 static lv_obj_t *s_no_host;
 static screen_policy_t s_policy;
+static boot_screen_t s_boot;
+static _Atomic boot_result_t s_boot_result;
+static lv_obj_t *s_boot_bars;
+static int64_t s_boot_frame_us;
+static lv_obj_t *s_mic_button;
 #if CONFIG_VOXORB_USB_CDC_LOG
+static atomic_bool s_display_ready;
 static screen_t s_rendered_screen;
 static bool s_panel_dimmed;
 static const char *s_displayed_mic_mode;
@@ -208,6 +215,10 @@ static void apply_panel_action(screen_panel_action_t action)
 
 static void update_screen(void)
 {
+    const bool revealing = s_boot_bars && s_boot.result == BOOT_READY && lv_obj_is_hidden(s_boot_bars);
+    if (s_boot_bars && !revealing) {
+        return;
+    }
     const int64_t now = esp_timer_get_time();
     lv_display_t *display = lv_obj_get_display(s_main_screen);
     lv_indev_t *touch = bsp_display_get_input_dev();
@@ -219,7 +230,12 @@ static void update_screen(void)
         .brightness = settings_store_brightness(),
         .meter = audio_capture_meter(now),
     };
-    const screen_view_t view = screen_policy_refresh(&s_policy, observation);
+    // Preview the destination during the fade without advancing either visible-time clock.
+    const screen_view_t view = revealing ? (screen_view_t){
+        .screen = observation.host_ready ? SCREEN_MICROPHONE : SCREEN_NO_HOST,
+        .streaming = observation.host_ready && observation.meter.streaming,
+        .panel_action = SCREEN_PANEL_UNCHANGED,
+    } : screen_policy_refresh(&s_policy, observation);
 #if CONFIG_VOXORB_USB_CDC_LOG
     s_rendered_screen = view.screen;
     s_panel_dimmed = view.dimmed;
@@ -234,7 +250,7 @@ static void update_screen(void)
     if (view.refresh_battery) {
         battery_request_refresh();
     }
-    update_battery(view.refresh_battery, view.screen == SCREEN_MICROPHONE, now);
+    update_battery(view.refresh_battery, !revealing && view.screen == SCREEN_MICROPHONE, now);
     lv_label_set_text_static(s_audio_mode,
                              audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE ? "Voice" : "Raw");
 }
@@ -243,6 +259,8 @@ static void light_first_frame(lv_event_t *event)
 {
     lv_display_t *display = lv_event_get_current_target(event);
     lv_display_remove_event_cb_with_user_data(display, light_first_frame, NULL);
+    s_boot.started_us = esp_timer_get_time();
+    s_policy.panel_level = SCREEN_PANEL_SELECTED;
     apply_panel_action(screen_policy_first_frame(&s_policy));
 }
 
@@ -253,10 +271,104 @@ static void toggle_settings(void)
     }
 }
 
+void ui_boot_finish(boot_result_t result)
+{
+    // app_main publishes startup status without waiting on the display task.
+    atomic_store(&s_boot_result, result);
+}
+
+static float ease(float x)
+{
+    return x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+}
+
+static void draw_boot_bars(lv_event_t *event)
+{
+    // Signature D from prototype/boot-bars (6e3a879). Each bar has two offset pulses.
+    static const uint8_t primary[] = {9, 36, 21, 62, 102, 50, 17, 32, 8};
+    static const uint8_t echo[] = {5, 16, 6, 34, 8, 40, 9, 18, 4};
+    // A redraw can span several SPI strips. Sample time once for the whole frame.
+    const int64_t elapsed = s_boot_frame_us ? s_boot_frame_us - s_boot.started_us : 0;
+    const int64_t exit = s_boot.exit_us ? s_boot_frame_us - s_boot.exit_us : 0;
+    const float scale = ease(elapsed / 150000.f) * (1 - ease(exit / 110000.f));
+    lv_draw_line_dsc_t line;
+    lv_draw_line_dsc_init(&line);
+    line.width = 17;
+    line.round_start = line.round_end = true;
+    line.color = lv_color_white();
+    line.opa = LV_OPA_COVER * (1 - ease((exit - 90000) / 70000.f));
+    lv_area_t area;
+    lv_obj_get_coords(s_boot_bars, &area);
+    lv_layer_t *layer = lv_event_get_layer(event);
+    for (int i = 0; i < 9; ++i) {
+        const float beat = elapsed / 1480000.f - .065f * (i - 2);
+        const float a = .5f - .5f * cosf(6.2831853f * beat);
+        const float b = .5f + .5f * cosf(6.2831853f * (beat - .89f));
+        const float height = primary[i] * (.37f + .63f * a * a) + echo[i] * b * b * b * b * b;
+        const int half = (int)(height * scale * .5f + .5f);
+        const int x = area.x1 + 9 + 28 * i;
+        const int y = area.y1 + 70;
+        line.p1 = (lv_point_precise_t){x, y - half};
+        // LVGL skips zero-length lines. Keep a rounded dot at either endpoint.
+        line.p2 = (lv_point_precise_t){x, y + (half ? half : 1)};
+        lv_draw_line(layer, &line);
+    }
+}
+
+static void refresh_boot(lv_timer_t *timer)
+{
+    if (!s_policy.first_frame_ready) {
+        return;
+    }
+    const int64_t now = esp_timer_get_time();
+    s_boot_frame_us = now;
+    const boot_result_t result = boot_screen_step(&s_boot, now, atomic_load(&s_boot_result));
+    if (result == BOOT_PENDING) {
+        if (s_boot.result == BOOT_READY && now - s_boot.exit_us >= BOOT_BARS_OUT_US) {
+            lv_obj_set_hidden(s_boot_bars, true);
+            const float progress = (now - s_boot.exit_us - BOOT_BARS_OUT_US) / 80000.f;
+            // Keep the black background opaque so every reused strip is fully repainted.
+            const lv_opa_t opacity = LV_OPA_COVER * ease(progress);
+            lv_obj_set_style_opa(s_main_screen, opacity, 0);
+            lv_obj_set_style_opa(s_no_host, opacity, 0);
+            update_screen();
+        } else {
+            lv_obj_invalidate(s_boot_bars);
+        }
+        return;
+    }
+    lv_obj_set_hidden(s_boot_bars, true);
+    lv_obj_t *screen = lv_screen_active();
+    if (result != BOOT_READY) {
+        const char *error = result == BOOT_USB_ERROR ? "USB error" :
+                       result == BOOT_MIC_ERROR ? "Microphone error" : "Startup timed out";
+        lv_obj_t *label = lv_label_create(screen);
+        lv_label_set_text_fmt(label, LV_SYMBOL_WARNING "\n%s", error);
+        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_color(label, lv_color_white(), 0);
+        lv_obj_set_style_text_font(label, &lv_font_montserrat_28, 0);
+        lv_obj_center(label);
+        lv_timer_pause(timer);
+        return;
+    }
+    lv_obj_delete(s_boot_bars);
+    s_boot_bars = NULL;
+    lv_obj_set_style_opa(s_main_screen, LV_OPA_COVER, 0);
+    lv_obj_set_style_opa(s_no_host, LV_OPA_COVER, 0);
+    lv_obj_set_clickable(s_mic_button, true);
+    lv_obj_set_clickable(screen, true);
+    screen_policy_boot_complete(&s_policy, now);
+    update_screen();
+}
+
 static void refresh_screen(lv_timer_t *timer)
 {
-    (void)timer;
-    if (battery_power_key_pressed()) {
+    const bool power = battery_power_key_pressed();
+    if (s_boot_bars) {
+        refresh_boot(timer);
+        return;
+    }
+    if (power) {
         toggle_settings();
     }
     update_screen();
@@ -277,7 +389,8 @@ static void read_debug_pointer(lv_indev_t *indev, lv_indev_data_t *data)
 bool ui_debug_get_state(ui_debug_state_t *state)
 {
     // With no screen, no UI callbacks can change the settings.
-    if (s_main_screen && bsp_display_lock(100) != ESP_OK) {
+    const bool ready = atomic_load(&s_display_ready);
+    if (ready && bsp_display_lock(100) != ESP_OK) {
         return false;
     }
 
@@ -290,8 +403,10 @@ bool ui_debug_get_state(ui_debug_state_t *state)
     state->indicator = settings_store_indicator();
     state->brightness = settings_store_brightness();
     state->voice_mode = audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE;
-    if (s_main_screen) {
-        if (s_rendered_screen == SCREEN_SETTINGS) {
+    if (ready) {
+        if (s_boot_bars) {
+            state->active_screen = s_boot.result > BOOT_READY ? "boot_error" : "boot";
+        } else if (s_rendered_screen == SCREEN_SETTINGS) {
             state->active_screen = "settings";
         } else if (s_rendered_screen == SCREEN_MICROPHONE) {
             state->active_screen = "microphone";
@@ -314,7 +429,11 @@ bool ui_debug_get_state(ui_debug_state_t *state)
 
 bool ui_debug_power_press(void)
 {
-    if (bsp_display_lock(100) != ESP_OK) {
+    if (!atomic_load(&s_display_ready) || bsp_display_lock(100) != ESP_OK) {
+        return false;
+    }
+    if (s_boot_bars) {
+        bsp_display_unlock();
         return false;
     }
     toggle_settings();
@@ -325,12 +444,12 @@ bool ui_debug_power_press(void)
 
 bool ui_debug_tap(int x, int y)
 {
-    if (x < 0 || x >= BSP_LCD_H_RES || y < 0 || y >= BSP_LCD_V_RES ||
+    if (!atomic_load(&s_display_ready) || x < 0 || x >= BSP_LCD_H_RES || y < 0 || y >= BSP_LCD_V_RES ||
         bsp_display_lock(100) != ESP_OK) {
         return false;
     }
 
-    if (!s_debug_pointer) {
+    if (s_boot_bars || !s_debug_pointer) {
         bsp_display_unlock();
         return false;
     }
@@ -347,6 +466,9 @@ bool ui_debug_tap(int x, int y)
 
 bool ui_debug_snapshot(lv_draw_buf_t *image)
 {
+    if (!atomic_load(&s_display_ready)) {
+        return false;
+    }
     const lv_color_format_t format = LV_COLOR_FORMAT_RGB565;
     const uint32_t stride = lv_draw_buf_width_to_stride(BSP_LCD_H_RES, format);
     if (!stride) {
@@ -481,6 +603,8 @@ static lv_obj_t *create_stream_wave(lv_obj_t *parent, lv_coord_t x, int angle, l
 static void create_mic_button(lv_obj_t *screen)
 {
     lv_obj_t *button = lv_button_create(screen);
+    s_mic_button = button;
+    lv_obj_set_clickable(button, false);
     lv_obj_remove_style_all(button);
     lv_obj_set_size(button, 288, 244);
     lv_obj_center(button);
@@ -571,7 +695,7 @@ void ui_start(void)
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
     lv_obj_set_scrollable(screen, false);
-    lv_obj_set_clickable(screen, true);
+    lv_obj_set_clickable(screen, false);
     lv_obj_add_event_cb(screen, screen_tap_event, LV_EVENT_SHORT_CLICKED, NULL);
 
     s_main_screen = lv_obj_create(screen);
@@ -608,7 +732,15 @@ void ui_start(void)
         lv_indev_set_mode(s_debug_pointer, LV_INDEV_MODE_EVENT);
     }
 #endif
-    update_screen();
+    lv_obj_set_hidden(s_main_screen, true);
+    lv_obj_set_hidden(s_no_host, true);
+    s_boot_bars = lv_obj_create(screen);
+    lv_obj_remove_style_all(s_boot_bars);
+    lv_obj_set_clickable(s_boot_bars, false);
+    lv_obj_set_scrollable(s_boot_bars, false);
+    lv_obj_set_size(s_boot_bars, 242, 140);
+    lv_obj_center(s_boot_bars);
+    lv_obj_add_event_cb(s_boot_bars, draw_boot_bars, LV_EVENT_DRAW_MAIN, NULL);
     // Let the BSP's LVGL task render the first frame before raising brightness.
     if (!lv_display_add_event_cb(display, light_first_frame, LV_EVENT_REFR_READY, NULL)) {
         ESP_LOGE(TAG, "Failed to register first-frame callback");
@@ -617,6 +749,9 @@ void ui_start(void)
     if (!lv_timer_create(refresh_screen, 20, NULL)) {
         ESP_LOGE(TAG, "UI timer failed to start");
     }
+#if CONFIG_VOXORB_USB_CDC_LOG
+    atomic_store(&s_display_ready, true);
+#endif
     bsp_display_unlock();
     battery_start();
 }

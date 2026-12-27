@@ -185,6 +185,13 @@ from the active LVGL screen. CDC log output pauses during each framed reply.
 The capture shows LVGL output. Checking the AMOLED panel and physical touch
 still requires the board.
 
+For a boot animation check, restart with Voice saved and watch the panel as the
+bars shrink. Check for black gaps between the bars and a clean microphone icon
+after the fade. Check the startup log for `Draw bitmap failed: ESP_ERR_NO_MEM`.
+A fresh LVGL snapshot can look correct even when a failed SPI transfer left
+old pixels on the panel. The BSP patch limits each transfer to 16 full-width
+rows to keep the temporary DMA allocation small.
+
 Read current battery telemetry over the same dev serial connection.
 
 ```bash
@@ -263,11 +270,13 @@ that previously buffered samples are discarded on mute.
 
 ### Screen indicator
 
+At startup, nine white bars animate on black at the saved brightness and rotation. Display setup runs alongside USB and microphone startup. The animation lasts at least one second from the first frame, then takes 240 ms to collapse and reveal the next screen. Touch and PWR are ignored during startup. USB or microphone initialization failures show a warning, as does startup still pending after ten seconds. Host enumeration and host mute sync do not gate the animation.
+
 The AMOLED shows the microphone screen while USB is mounted and awake. During USB audio pulls, the panel dims after 30 seconds without touch to a provisional 20% level capped at the selected brightness, and it stays lit while the stream continues, including when muted. Touch restores the selected brightness, and a tap on the visible microphone icon also changes mute. Ending a stream keeps the current brightness for the one-minute idle window. A touch or a new stream restores the selected brightness. After one idle minute without touch, a ready host with no microphone stream blanks the panel at zero brightness. The idle window starts fresh when the host becomes ready, a stream ends, or Settings closes, and it counts from the end of a touch. The first complete tap on a blank panel only wakes the selected brightness and leaves mute unchanged. A later tap on the microphone icon mutes or unmutes VoxOrb. Starting a stream wakes the screen even if VoxOrb is muted. PWR opens Settings directly from the blank panel. A crossed-out icon indicates mute. Side waves indicate streaming independently of mute and color. Color remains a secondary cue: red when muted, green when unmuted and streaming, and gray when unmuted and idle. All three indicators use the peak of the final USB samples over 100 ms on a fixed −48 to 0 dBFS scale. Line shows the current peak. Sound bars scroll the last 16 readings from right to left. Sound wave scales a moving wave by the current peak. The debug field `meter_width_px` reports the equivalent line width for all three styles. The indicator clears during mute and when USB stops pulling audio for 500 ms. The top gauge is centered on the microphone screen and shows battery charge, with green fill and a lightning bolt while charging. The bolt stays visible when charging even if the percentage is unavailable. A crossed-out gauge indicates no battery, and `?` indicates unavailable telemetry. On boot, the crossed-out icon stays for 10 seconds while the microphone screen is visible, then hides both the slash and the empty battery outline. Raw or Voice sits centered under the level indicator. Hiding the no-battery icon leaves the label under the indicator. Time spent on a dark screen or in Settings does not count. Pulling the battery while running shows the no-battery icon again for another 10 visible seconds, then hides it. Wake from idle blank, streaming dim, and leaving Settings do not show it again. Inserting a battery shows the percentage immediately. `?` stays visible. If charging is reported with no battery, the bolt hides with the slash. Waking from connected idle redraws the gauge from the latest PMIC sample and requests a fresh reading.
 
 After boot or USB reconnection, VoxOrb sends silence and shows **Waiting for host mute** until the host writes its mute state. The first host write applies without a cue. In the Omarchy hardware check, WirePlumber restored an unmuted input by writing to VoxOrb. When the saved input was already muted, WirePlumber left it muted without a write, so VoxOrb stayed silent on the waiting screen. Tap the microphone icon to unmute from that screen. USB suspend and resume keep the current mute state while the connection remains configured.
 
-The AMOLED is dark while USB is inactive. A local tap shows a USB plug and **No host** for three seconds from the latest tap and leaves a suspended host asleep. The microphone icon returns as soon as the USB connection is active again.
+If USB is inactive at the end of the animation, **No host** appears for three seconds before the AMOLED goes dark. Neither this countdown nor the ten visible seconds for a missing battery includes any of the animation or fade. A later USB disconnect blanks the panel immediately. A local tap shows a USB plug and **No host** for three seconds from the latest tap and leaves a suspended host asleep. The microphone icon returns as soon as the USB connection is active again.
 
 ## Verification
 

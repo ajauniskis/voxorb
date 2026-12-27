@@ -6,6 +6,25 @@
 #include "audio_capture.h"
 
 typedef enum {
+    BOOT_PENDING,
+    BOOT_READY,
+    BOOT_USB_ERROR,
+    BOOT_MIC_ERROR,
+    BOOT_TIMEOUT,
+} boot_result_t;
+
+typedef struct {
+    int64_t started_us;
+    int64_t exit_us;
+    boot_result_t result;
+} boot_screen_t;
+
+enum { BOOT_BARS_OUT_US = 160000, BOOT_EXIT_US = BOOT_BARS_OUT_US + 80000 };
+
+// Called only after the first visible frame. Pending includes the exit animation.
+boot_result_t boot_screen_step(boot_screen_t *boot, int64_t now_us, boot_result_t result);
+
+typedef enum {
     SCREEN_BLANK,
     SCREEN_MICROPHONE,
     SCREEN_SETTINGS,
@@ -61,6 +80,8 @@ typedef struct {
 } screen_view_t;
 
 // Start with a zero-initialized policy. Times use the monotonic device clock.
+// Start the initial disconnected window at the handoff to the normal UI.
+void screen_policy_boot_complete(screen_policy_t *policy, int64_t now_us);
 // Returns true when opening Settings should restart the display's activity clock.
 bool screen_policy_power(screen_policy_t *policy, int64_t now_us, bool host_ready);
 void screen_policy_tap(screen_policy_t *policy, int64_t now_us, bool host_ready);

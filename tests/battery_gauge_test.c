@@ -71,6 +71,20 @@ static void test_timer_starts_after_unknown(void)
     assert(!view.show_slash && !view.show_case);
 }
 
+static void test_boot_and_no_host_do_not_count(void)
+{
+    battery_absent_icon_t icon = {0};
+    const battery_status_t absent = sample(BATTERY_ABSENT, 0, 0);
+    // A preview during fade-in, then no host and a blank panel.
+    refresh(&icon, absent, 7160000, false);
+    refresh(&icon, absent, 7240000, false);
+    refresh(&icon, absent, 10240000, false);
+    assert(!icon.ticking && icon.shown_us == 0);
+    assert(refresh(&icon, absent, 20000000, true).show_slash);
+    assert(refresh(&icon, absent, 29999999, true).show_slash);
+    assert(!refresh(&icon, absent, 30000000, true).show_case);
+}
+
 static void test_pause_while_dark(void)
 {
     battery_absent_icon_t icon = {0};
@@ -203,6 +217,7 @@ int main(void)
 {
     test_mapping();
     test_timer_starts_after_unknown();
+    test_boot_and_no_host_do_not_count();
     test_pause_while_dark();
     test_wake_does_not_reshow();
     test_battery_pull_reshows_icon();

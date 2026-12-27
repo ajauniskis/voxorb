@@ -15,6 +15,50 @@ static screen_view_t refresh(screen_policy_t *policy, int64_t now, bool host, bo
     });
 }
 
+static void test_boot_handoff(void)
+{
+    boot_screen_t boot = {.started_us = 500000};
+    assert(boot_screen_step(&boot, 1499999, BOOT_READY) == BOOT_PENDING);
+    assert(!boot.exit_us);
+    assert(boot_screen_step(&boot, 1500000, BOOT_READY) == BOOT_PENDING);
+    assert(boot_screen_step(&boot, 1739999, BOOT_READY) == BOOT_PENDING);
+    assert(boot_screen_step(&boot, 1740000, BOOT_READY) == BOOT_READY);
+
+    // A long boot and the entire exit animation precede the three-second window.
+    boot = (boot_screen_t){0};
+    assert(boot_screen_step(&boot, 6000000, BOOT_PENDING) == BOOT_PENDING);
+    assert(boot_screen_step(&boot, 7000000, BOOT_READY) == BOOT_PENDING);
+    const int64_t done = 7000000 + BOOT_EXIT_US;
+    assert(boot_screen_step(&boot, done, BOOT_READY) == BOOT_READY);
+    screen_policy_t policy = {0};
+    screen_policy_boot_complete(&policy, done);
+    audio_capture_meter_t meter = {0};
+    assert(refresh(&policy, done, false, false, 0, meter).screen == SCREEN_NO_HOST);
+    assert(refresh(&policy, done + 2999999, false, false, 0, meter).screen == SCREEN_NO_HOST);
+    assert(refresh(&policy, done + 3000000, false, false, 0, meter).screen == SCREEN_BLANK);
+
+    // A host arriving during the message cancels the rest of the window.
+    policy = (screen_policy_t){0};
+    screen_policy_boot_complete(&policy, done);
+    assert(refresh(&policy, done, false, false, 0, meter).screen == SCREEN_NO_HOST);
+    assert(refresh(&policy, done + 1, true, false, 0, meter).screen == SCREEN_MICROPHONE);
+    assert(refresh(&policy, done + 2, false, false, 0, meter).screen == SCREEN_BLANK);
+}
+
+static void test_boot_failure(void)
+{
+    boot_screen_t boot = {0};
+    assert(boot_screen_step(&boot, 9999999, BOOT_PENDING) == BOOT_PENDING);
+    assert(!boot.exit_us);
+    assert(boot_screen_step(&boot, 10000000, BOOT_PENDING) == BOOT_PENDING);
+    assert(boot_screen_step(&boot, 10000000 + BOOT_EXIT_US, BOOT_READY) == BOOT_TIMEOUT);
+    for (boot_result_t error = BOOT_USB_ERROR; error <= BOOT_MIC_ERROR; ++error) {
+        boot = (boot_screen_t){0};
+        assert(boot_screen_step(&boot, 1000000, error) == BOOT_PENDING);
+        assert(boot_screen_step(&boot, 1000000 + BOOT_EXIT_US, error) == error);
+    }
+}
+
 static void test_idle_blanking(void)
 {
     screen_policy_t policy = {0};
@@ -294,6 +338,8 @@ int main(void)
     view = refresh(&policy, 61300000, false, false, no_activity, meter);
     assert(view.clear_meter && !view.streaming);
 
+    test_boot_handoff();
+    test_boot_failure();
     test_idle_blanking();
     test_idle_window_restarts();
     test_streaming_dims_without_blanking();

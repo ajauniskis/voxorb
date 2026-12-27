@@ -1,9 +1,11 @@
 #pragma once
 
 #include "sdkconfig.h"
+#include "screen_policy.h"
 
 // Starts the AMOLED and touch UI, which follows the USB connection state.
 void ui_start(void);
+void ui_boot_finish(boot_result_t result);
 
 #if CONFIG_VOXORB_USB_CDC_LOG
 #include "lvgl.h"

@@ -122,6 +122,13 @@ static bool microphone_start(void)
     return true;
 }
 
+static void display_task(void *arg)
+{
+    (void)arg;
+    ui_start();
+    vTaskDelete(NULL);
+}
+
 void app_main(void)
 {
 #if CONFIG_VOXORB_USB_CDC_LOG
@@ -131,6 +138,11 @@ void app_main(void)
     usb_update_start();
 
     settings_store_init();
+    // Initialize the shared bus once before touch and audio can request it concurrently.
+    if (bsp_i2c_init() != ESP_OK ||
+        xTaskCreate(display_task, "display_start", 6144, NULL, 1, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "Display task failed to start");
+    }
     mic_mute_init();
     usb_host_start();
 
@@ -143,6 +155,7 @@ void app_main(void)
     uac.mic_itf_num = 1; // Interface 1 is the microphone streaming interface in the composite descriptors.
     if (uac_device_init(&uac) != ESP_OK) {
         ESP_LOGE(TAG, "USB microphone initialization failed");
+        ui_boot_finish(BOOT_USB_ERROR);
         return;
     }
 
@@ -150,12 +163,12 @@ void app_main(void)
     if (microphone_ready) {
         usb_update_startup_complete();
     }
-    ui_start();
     settings_store_apply_audio_mode();
 #if CONFIG_VOXORB_USB_CDC_LOG
     usb_debug_start(microphone_ready);
 #endif
 
+    ui_boot_finish(microphone_ready ? BOOT_READY : BOOT_MIC_ERROR);
     int64_t last_report_us = esp_timer_get_time();
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(50));
