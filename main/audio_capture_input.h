@@ -2,11 +2,10 @@
 
 #include "audio_capture.h"
 
-// Snapshot before starting a codec read. A queue reset invalidates that read.
-unsigned audio_capture_input_generation(void);
-// Single producer. Keeps queued frames and drops excess incoming frames.
-void audio_capture_submit(const audio_capture_frame_t *frames, size_t count, unsigned generation);
-void audio_capture_note_read_failure(void);
+typedef int (*audio_capture_input_reader_t)(void *context, audio_capture_frame_t *frames, size_t count);
 
-// Voice worker only. A stale generation cannot consume frames from the new stream.
-size_t audio_capture_read_voice(audio_capture_frame_t *frames, size_t count, unsigned generation);
+// Single producer in task context. The reader fills count frames on success (zero)
+// and runs without the capture lock, even when USB capture is closed.
+// Returns the reader's result. A reset during the read discards its audio.
+int audio_capture_read_input(audio_capture_input_reader_t read_input, void *context,
+                             audio_capture_frame_t *frames, size_t count);

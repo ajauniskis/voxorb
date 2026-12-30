@@ -15,7 +15,6 @@
 #include "usb_device_uac.h"
 #include "usb/usb_host.h"
 #include "usb/usb_update.h"
-#include "voice.h"
 
 #if CONFIG_VOXORB_USB_CDC_LOG
 void usb_log_start(void);
@@ -48,21 +47,23 @@ static esp_err_t usb_mic_input(uint8_t *buf, size_t len, size_t *bytes_read, voi
     return ESP_OK;
 }
 
+static int read_microphone(void *context, audio_capture_frame_t *frames, size_t count)
+{
+    _Static_assert(ESP_CODEC_DEV_OK == 0, "Capture reader success must be zero");
+    return esp_codec_dev_read(context, frames, count * sizeof(*frames));
+}
+
 static void capture_task(void *arg)
 {
-    esp_codec_dev_handle_t microphone = arg;
     audio_capture_frame_t frames[AUDIO_CAPTURE_SAMPLE_RATE / 100];
 
     for (;;) {
-        const unsigned generation = audio_capture_input_generation();
-        int result = esp_codec_dev_read(microphone, frames, sizeof(frames));
+        const int result = audio_capture_read_input(read_microphone, arg, frames,
+                                                    sizeof(frames) / sizeof(frames[0]));
         if (result != ESP_CODEC_DEV_OK) {
-            audio_capture_note_read_failure();
             ESP_LOGW(TAG, "Microphone read failed (%d)", result);
             vTaskDelay(pdMS_TO_TICKS(100));
-            continue;
         }
-        audio_capture_submit(frames, sizeof(frames) / sizeof(frames[0]), generation);
     }
 }
 
@@ -183,7 +184,7 @@ void app_main(void)
                  stats.underrun_frames, stats.overrun_frames);
 #if CONFIG_VOXORB_USB_CDC_LOG
         ESP_LOGI(TAG, "Runtime: latency_us=%u heap_free=%u heap_min_free=%u",
-                 voice_latency_us(), (unsigned)esp_get_free_heap_size(),
+                 stats.latency_us, (unsigned)esp_get_free_heap_size(),
                  (unsigned)esp_get_minimum_free_heap_size());
 #endif
     }

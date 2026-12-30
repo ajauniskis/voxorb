@@ -17,6 +17,7 @@ typedef struct {
     unsigned underrun_frames;
     unsigned overrun_frames;
     unsigned read_failures;
+    unsigned latency_us;
 } audio_capture_stats_t;
 
 typedef struct {
@@ -27,8 +28,6 @@ typedef struct {
     unsigned completed_windows;
 } audio_capture_meter_t;
 
-// Single consumer, nonblocking. Returns the number of frames copied.
-size_t audio_capture_read(audio_capture_frame_t *frames, size_t count);
 typedef enum {
     AUDIO_CAPTURE_MODE_RAW = 0,
     AUDIO_CAPTURE_MODE_VOICE = 1,
@@ -61,9 +60,6 @@ bool audio_capture_set_muted(bool muted);
 void audio_capture_reset_muted(void);
 bool audio_capture_is_muted(void);
 audio_capture_stats_t audio_capture_stats(void);
-// USB-stream underrun/overrun notes used by the Voice pull and Voice queues.
-void audio_capture_note_stream_underrun(unsigned frames);
-void audio_capture_note_stream_overrun(unsigned frames);
 
 // Master capture volume in UAC units (1/256 dB). Zero dB preserves the 4x boost.
 enum {
