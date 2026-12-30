@@ -1,7 +1,5 @@
 #include "voice.h"
 
-#include "audio_capture_input.h"
-
 #include <stdatomic.h>
 
 #ifdef ESP_PLATFORM
@@ -259,7 +257,7 @@ static bool fetch_once(int64_t now_us)
     }
     unlock_voice();
     if (dropped) {
-        audio_capture_note_stream_overrun(dropped);
+        audio_capture_note_voice_overrun(dropped);
     }
     return true;
 }

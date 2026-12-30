@@ -259,31 +259,28 @@ void audio_capture_reset_muted(void)
     set_muted(true, true);
 }
 
-void audio_capture_note_read_failure(void)
-{
-    atomic_fetch_add_explicit(&read_failures, 1, memory_order_relaxed);
-}
-
-unsigned audio_capture_input_generation(void)
-{
-    capture_lock_acquire();
-    const unsigned generation = input_generation;
-    capture_lock_release();
-    return generation;
-}
-
 // The codec keeps draining I2S even when USB has no consumer.
 static bool usb_stream_open(void)
 {
     return usb_host_awake && usb_interface_selected;
 }
 
-void audio_capture_submit(const audio_capture_frame_t *frames, size_t count, unsigned generation)
+int audio_capture_read_input(audio_capture_input_reader_t read_input, void *context,
+                             audio_capture_frame_t *frames, size_t count)
 {
+    capture_lock_acquire();
+    const unsigned generation = input_generation;
+    capture_lock_release();
+    const int result = read_input(context, frames, count);
+    if (result != 0) {
+        atomic_fetch_add_explicit(&read_failures, 1, memory_order_relaxed);
+        return result;
+    }
+
     capture_lock_acquire();
     if (generation != input_generation || audio_capture_is_muted() || !usb_stream_open()) {
         capture_lock_release();
-        return;
+        return result;
     }
     const unsigned start = atomic_load_explicit(&write_position, memory_order_relaxed);
     const unsigned read = atomic_load_explicit(&read_position, memory_order_acquire);
@@ -299,6 +296,7 @@ void audio_capture_submit(const audio_capture_frame_t *frames, size_t count, uns
     if (accepted && audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE) {
         voice_input_ready();
     }
+    return result;
 }
 
 static size_t audio_capture_read_unlocked(audio_capture_frame_t *frames, size_t count)
@@ -315,22 +313,14 @@ static size_t audio_capture_read_unlocked(audio_capture_frame_t *frames, size_t 
     return copied;
 }
 
-void audio_capture_note_stream_underrun(unsigned frames)
+static void note_stream_underrun(unsigned frames)
 {
     atomic_fetch_add_explicit(&underrun_frames, frames, memory_order_relaxed);
 }
 
-void audio_capture_note_stream_overrun(unsigned frames)
+void audio_capture_note_voice_overrun(unsigned frames)
 {
     atomic_fetch_add_explicit(&overrun_frames, frames, memory_order_relaxed);
-}
-
-size_t audio_capture_read(audio_capture_frame_t *frames, size_t count)
-{
-    capture_lock_acquire();
-    const size_t copied = audio_capture_read_unlocked(frames, count);
-    capture_lock_release();
-    return copied;
 }
 
 size_t audio_capture_read_voice(audio_capture_frame_t *frames, size_t count, unsigned generation)
@@ -397,7 +387,7 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
     if (audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE) {
         copied = voice_read_mono(samples, count);
         if (copied < count) {
-            audio_capture_note_stream_underrun((unsigned)(count - copied));
+            note_stream_underrun((unsigned)(count - copied));
         }
         for (size_t i = 0; i < count; ++i) {
             samples[i] = scale_output(samples[i], gain);
@@ -422,7 +412,7 @@ size_t audio_capture_read_mono(int16_t *samples, size_t count, int64_t pull_us)
         }
     }
     if (copied < count) {
-        audio_capture_note_stream_underrun((unsigned)(count - copied));
+        note_stream_underrun((unsigned)(count - copied));
     }
     capture_lock_release();
     return copied;
@@ -455,7 +445,7 @@ size_t audio_capture_read_stereo(int16_t *samples, size_t count, int64_t pull_us
         }
     }
     if (copied < count) {
-        audio_capture_note_stream_underrun((unsigned)(count - copied));
+        note_stream_underrun((unsigned)(count - copied));
     }
     capture_lock_release();
     return copied;
@@ -467,5 +457,6 @@ audio_capture_stats_t audio_capture_stats(void)
         .underrun_frames = atomic_load_explicit(&underrun_frames, memory_order_relaxed),
         .overrun_frames = atomic_load_explicit(&overrun_frames, memory_order_relaxed),
         .read_failures = atomic_load_explicit(&read_failures, memory_order_relaxed),
+        .latency_us = voice_latency_us(),
     };
 }

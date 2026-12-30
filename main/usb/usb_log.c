@@ -20,7 +20,6 @@
 #include "../battery.h"
 #include "../mic_mute.h"
 #include "../ui.h"
-#include "../voice.h"
 #include "sdkconfig.h"
 #if CONFIG_VOXORB_DIAGNOSTIC_STEREO
 #include "../afe_replay.h"
@@ -212,7 +211,7 @@ static bool add_runtime_state(cJSON *root)
            cJSON_AddNumberToObject(audio, "underrun_frames", stats.underrun_frames) &&
            cJSON_AddNumberToObject(audio, "overrun_frames", stats.overrun_frames) &&
            cJSON_AddNumberToObject(audio, "read_failures", stats.read_failures) &&
-           cJSON_AddNumberToObject(audio, "latency_us", voice_latency_us()) &&
+           cJSON_AddNumberToObject(audio, "latency_us", stats.latency_us) &&
            cJSON_AddNumberToObject(audio, "heap_free", esp_get_free_heap_size()) &&
            cJSON_AddNumberToObject(audio, "heap_min_free", esp_get_minimum_free_heap_size()) &&
            cJSON_AddNumberToObject(audio, "psram_free", heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) &&

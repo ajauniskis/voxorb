@@ -4,17 +4,12 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "audio_capture_input.h"
+#include "capture_source.h"
 #include "freertos/task.h"
 #include "mic_mute.h"
 #include "mute_platform.h"
 #include "settings_store.h"
 #include "usb_host.h"
-
-static void submit_current(const audio_capture_frame_t *frames, size_t count)
-{
-    audio_capture_submit(frames, count, audio_capture_input_generation());
-}
 
 static bool ready_answer = true;
 static bool mounted_answer = true;
@@ -164,7 +159,8 @@ static void test_microphone_stream_transitions(void)
 
     now_us = 5000;
     voxorb_usb_mic_interface_changed(false);
-    audio_capture_read_mono(mono, 1, 300000);
+    assert(audio_capture_read_mono(mono, 1, 300000) == 0 && mono[0] == 0);
+    assert(audio_capture_meter(504000).streaming);
     assert(!audio_capture_meter(504001).streaming);
 
     now_us = 600000;
