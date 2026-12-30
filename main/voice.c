@@ -145,35 +145,34 @@ static unsigned upsample(int16_t sample)
     return dropped;
 }
 
-// Only the feed worker can reset the engine. Let any old fetch finish before
-// flushing it, and keep new fetches out until the engine reaches this generation.
-static bool prepare_feed(unsigned *epoch, size_t *frames)
+// Let any old fetch finish before resetting the engine. New fetches wait
+// until the feed worker has brought the engine to the current generation.
+static bool prepare_feed(unsigned *epoch, size_t *frames, bool *reset)
 {
     lock_voice();
     *epoch = generation;
     *frames = (feed_chunk - pending_samples) * 3 - slot_frames;
-    const bool reset = engine_generation != generation;
-    const bool waiting = reset && fetch_in_flight;
+    *reset = engine_generation != generation;
+    const bool waiting = *reset && fetch_in_flight;
     unlock_voice();
-    if (waiting) {
-        return false;
-    }
+    return !waiting;
+}
+
+static bool reset_for_generation(unsigned epoch)
+{
+    const bool reset = engine_reset();
+    lock_voice();
+    const bool current = epoch == generation;
     if (reset) {
-        const bool flushed = engine_reset();
-        lock_voice();
-        const bool current = *epoch == generation;
-        if (flushed) {
-            engine_generation = *epoch;
-        } else if (current) {
-            atomic_store_explicit(&running, false, memory_order_release);
-        }
-        unlock_voice();
-        if (!flushed && current) {
-            report_failure("Voice engine reset failed");
-        }
-        return flushed && current;
+        engine_generation = epoch;
+    } else if (current) {
+        atomic_store_explicit(&running, false, memory_order_release);
     }
-    return true;
+    unlock_voice();
+    if (!reset && current) {
+        report_failure("Voice engine reset failed");
+    }
+    return reset && current;
 }
 
 static bool feed_once(int64_t now_us)
@@ -181,10 +180,16 @@ static bool feed_once(int64_t now_us)
     audio_capture_frame_t frames[CAPTURE_BATCH];
     unsigned epoch;
     size_t limit;
-    if (!prepare_feed(&epoch, &limit)) {
+    bool reset;
+    if (!prepare_feed(&epoch, &limit, &reset)) {
         return false;
     }
     const size_t count = read_capture(frames, limit < CAPTURE_BATCH ? limit : CAPTURE_BATCH, epoch);
+    // Recreate the engine once fresh input arrives. Closed or muted capture
+    // can go through several generations without feeding any samples.
+    if (!count || (reset && !reset_for_generation(epoch))) {
+        return false;
+    }
     lock_voice();
     if (epoch != generation || !voice_is_running()) {
         unlock_voice();
@@ -209,7 +214,7 @@ static bool feed_once(int64_t now_us)
     if (complete) {
         engine_feed();
     }
-    return count != 0;
+    return true;
 }
 
 static bool fetch_once(int64_t now_us)
@@ -351,11 +356,6 @@ static size_t read_capture(audio_capture_frame_t *frames, size_t count, unsigned
     return audio_capture_read_voice(frames, count, epoch);
 }
 
-static bool engine_reset(void)
-{
-    return afe->reset_buffer(afe_data) > 0;
-}
-
 static void engine_feed(void)
 {
     afe->feed(afe_data, feed_buffer);
@@ -446,23 +446,28 @@ static bool join_worker(SemaphoreHandle_t *done)
     return true;
 }
 
+static void destroy_afe(void)
+{
+    if (afe_data) {
+        afe->destroy(afe_data);
+        afe_data = NULL;
+    }
+    afe = NULL;
+}
+
 static bool engine_stop(void)
 {
     if (!join_worker(&feed_done) || !join_worker(&fetch_done)) {
         report_failure("Voice tasks did not stop");
         return false;
     }
-    if (afe_data) {
-        afe->destroy(afe_data);
-        afe_data = NULL;
-    }
-    afe = NULL;
+    destroy_afe();
     heap_caps_free(feed_buffer);
     feed_buffer = NULL;
     return true;
 }
 
-static bool engine_open(void)
+static bool create_afe(void)
 {
     afe_config_t *config = afe_config_init("M", NULL, AFE_TYPE_FD, AFE_MODE_HIGH_PERF);
     if (!config) {
@@ -486,7 +491,23 @@ static bool engine_open(void)
         report_failure("AFE create failed");
         return false;
     }
+    return true;
+}
 
+static bool engine_reset(void)
+{
+    // ESP-SR's reset_buffer clears the ring buffers. A fresh AFE also
+    // clears the noise suppressor's history before the first new frame.
+    destroy_afe();
+    return create_afe() && afe->get_feed_chunksize(afe_data) == (int)feed_chunk &&
+           afe->get_feed_channel_num(afe_data) == 1;
+}
+
+static bool engine_open(void)
+{
+    if (!create_afe()) {
+        return false;
+    }
     const int chunk = afe->get_feed_chunksize(afe_data);
     if (chunk > 0 && chunk <= VOICE_FEED_LIMIT && afe->get_feed_channel_num(afe_data) == 1) {
         feed_chunk = (unsigned)chunk;
@@ -505,6 +526,7 @@ static bool engine_open(void)
 // The native adapter runs the real workers' steps, with identity noise suppression.
 static bool fail_start;
 static bool fail_runtime;
+static bool fail_reset;
 static int16_t feed_sample;
 static int16_t engine_sample;
 static bool engine_has_sample;
@@ -530,7 +552,9 @@ static bool engine_start_workers(void)
 static bool engine_reset(void)
 {
     engine_has_sample = false;
-    return true;
+    const bool success = !fail_reset;
+    fail_reset = false;
+    return success;
 }
 
 static bool engine_stop(void)
@@ -594,5 +618,10 @@ void voice_test_fail_start(bool fail)
 void voice_test_fail_runtime(void)
 {
     fail_runtime = true;
+}
+
+void voice_test_fail_reset(void)
+{
+    fail_reset = true;
 }
 #endif

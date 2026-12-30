@@ -24,4 +24,5 @@ void audio_capture_note_voice_overrun(unsigned frames);
 void voice_test_step(int64_t now_us, void (*after_read)(void), void (*after_fetch)(void));
 void voice_test_fail_start(bool fail);
 void voice_test_fail_runtime(void);
+void voice_test_fail_reset(void);
 #endif

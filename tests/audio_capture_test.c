@@ -286,6 +286,7 @@ static void test_voice_failure_falls_back_to_raw(void);
 static void test_voice_runtime_fallback_reads_raw(void);
 static void test_voice_stall_falls_back_to_raw(void);
 static void test_voice_usb_reselect_drops_leftovers(void);
+static void test_voice_reset_waits_for_fresh_input(void);
 static void test_voice_mute_drops_leftovers(void);
 static void test_voice_usb_underrun_counts_zero_fill(void);
 static void test_voice_feed_does_not_count_usb_underrun(void);
@@ -402,6 +403,7 @@ int main(void)
     test_voice_runtime_fallback_reads_raw();
     test_voice_stall_falls_back_to_raw();
     test_voice_usb_reselect_drops_leftovers();
+    test_voice_reset_waits_for_fresh_input();
     test_voice_mute_drops_leftovers();
     test_voice_usb_underrun_counts_zero_fill();
     test_voice_feed_does_not_count_usb_underrun();
@@ -576,6 +578,31 @@ static void test_voice_usb_reselect_drops_leftovers(void)
     voice_test_step(9200006, NULL, NULL);
     assert(audio_capture_read_mono(mono, 3, 9200006) == 3);
     assert(mono[0] == 120 && mono[1] == 120 && mono[2] == 120);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
+}
+
+static void test_voice_reset_waits_for_fresh_input(void)
+{
+    const audio_capture_frame_t input[] = {{{300, 300}}, {{300, 300}}, {{300, 300}}};
+    int16_t mono[3];
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_MOUNTED, 9250000);
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 9250001);
+    audio_capture_set_muted(false);
+    assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_VOICE));
+    voice_test_fail_reset();
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_DESELECTED, 9250002);
+    voice_test_step(9250003, NULL, NULL);
+    assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_VOICE);
+
+    audio_capture_usb_transition(MICROPHONE_STREAM_INTERFACE_SELECTED, 9250004);
+    submit_current(input, 3);
+    voice_test_step(9250005, NULL, NULL);
+    assert(audio_capture_mode() == AUDIO_CAPTURE_MODE_RAW);
+    submit_current(input, 3);
+    assert(audio_capture_read_mono(mono, 3, 9250006) == 3);
+    assert(mono[0] == 1200 && mono[1] == 1200 && mono[2] == 1200);
+    audio_capture_maintain(9250007);
     assert(audio_capture_set_mode(AUDIO_CAPTURE_MODE_RAW));
 }
 
